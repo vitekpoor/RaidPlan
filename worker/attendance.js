@@ -11,7 +11,7 @@
 //   PATCH  /api/attendance           (admin) { changes: [{ date, player, state: ano | ne | omluvenka | pozdě | "" }] } – cell edits from
 //                                    attendance.html: upserts the attendance row ("" deletes it); omluvenka / pozdě also upsert the
 //                                    player's absence for that day (source admin), ne deletes it, ano leaves absences alone.
-//   GET  /api/es?p=esroster[&raw=1]  roster text for the addon's /esa import (ESROSTER;version + Hráč;char;class;role;alt;class;role);
+//   GET  /api/es?p=esroster[&raw=1]  roster text for the addon's /esa import (ESROSTER;version + Hráč;char;class;role[;alt;class;role…] – all characters, main first);
 //        /api/es?p=attendance        → the attendance page (the addon prints both URLs; set /esa url https://…/api/es in game)
 
 import { json, nameKey, nowIso, csvLine, CORS, todayPrague, addDays, requireAdmin, whenText } from "./lib.js";
@@ -159,8 +159,13 @@ export async function esRosterText(env) {
   const flat = flatRoster(await loadRoster(env));
   const lines = ["ESROSTER;" + whenText().replace(/^(\d+)\.(\d+)\. /, (m, d, mo) => `${new Date().getUTCFullYear()}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")} `)];
   for (const p of flat) {
-    const parts = [p.player, p.main, p.mainClass, p.mainRole];
-    if (p.alt) parts.push(p.alt, p.altClass, p.altRole);
+    // every character of the player, main first (the addon reads any number of char;class;role triples)
+    const main = p.characters.find((c) => c.main) || p.characters[0];
+    const parts = [p.player];
+    for (const c of main ? [main, ...p.characters.filter((x) => x !== main)] : []) {
+      if (c.label || c.name) parts.push(c.label || c.name, c.class || "", c.role || main.role || "");
+    }
+    if (parts.length === 1) parts.push(p.main, p.mainClass, p.mainRole);
     lines.push(parts.join(";"));
   }
   return lines.join("\n");
