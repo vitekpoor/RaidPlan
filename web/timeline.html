@@ -19,6 +19,12 @@
   castu se při najetí ukazují v popisku kurzoru na pravítku. Zoom = Ctrl + kolečko nad osou (čas pod kurzorem zůstává) nebo tlačítka −/+. Levý sloupec: řádek 1 = ikona + spec + tlačítka (NSRT; v úpravách ＋ ⟳ ✕, vždy vpravo), řádek 2 = hráči z rosteru · top parse (WCL odkaz),
   pak timeline schopností. Řádek Boss je kompaktní (jen ikony bez textu, nabalené do co nejmíň drah) a přilepený pod pravítkem při scrollu; chipy nad osou filtrují
   schopnosti bosse (volba diváka v localStorage, admin v režimu úprav ukládá výchozí filtr do dokumentu bossHide).
+  "jen healeři" v liště = na ose zůstanou jen řádky healerů (+ Boss) – ladění heal cooldownů. HEAL SETY (doc.healSets
+  [{ id, name, rows? }], doc.healSet = aktivní id): pojmenované varianty VŠECH healerských řádků pro různá složení healerů (výměna
+  jednoho healera posune cooldowny ostatních). doc.rows drží vždy healery AKTIVNÍHO setu, ostatní sety mají řádky uložené ve svém
+  .rows – přepnutí je jen prohodí (switchHealSet), takže import / export / úpravy pracují dál s doc.rows. Při načtení, změně sestavy
+  a otevření NSRT exportu se (mimo úpravy) vybere set, který nejlíp sedí na healery v sestavě bosse (bestHealSet: přiřazený hráč
+  v sestavě +2, nepřiřazený řádek specu ze sestavy +1, řádek navíc −1); v dialogu exportu jde přepnout ručně.
   Tlačítko "NSRT export" v liště = jeden společný reminder string pro všechny zaškrtnuté řádky (dialog ukazuje jen řádky speců ze
   sestavy / rosteru – checkbox "jen roster", tlačítko "vše" odkryje i ostatní; výchozí zaškrtnuté = řádky, jejichž spec je
   v rosteru; tag se předvyplní z rosteru: hráč řádku → jeho postava, bez hráče → všechny postavy toho specu oddělené mezerou
@@ -240,6 +246,8 @@
   <span class="sp"></span>
   <span title="Ctrl + kolečko myši nad osou přiblíží / oddálí (zůstane čas pod kurzorem)">Zoom: <b style="color:var(--ink)">Ctrl + kolečko</b> <button class="mini" id="zoomOut" type="button" title="oddálit">−</button><span id="zoomVal" style="min-width:3.5em;display:inline-block;text-align:center"></span><button class="mini" id="zoomIn" type="button" title="přiblížit">+</button></span>
   <label id="onlyRosterLbl" title="zobrazit jen specy, které máme v sestavě bosse / rosteru"><input type="checkbox" id="onlyRoster"> jen roster</label>
+  <label title="na ose nechá jen řádky healerů (a Bosse) – pro ladění heal cooldownů"><input type="checkbox" id="onlyHeal"> jen healeři</label>
+  <span id="hsetBox" hidden title="heal set = uložená varianta všech healerských řádků pro jedno složení healerů; ✓ = set, který sedí na healery v sestavě bosse">Heal set <select id="hset"></select><button class="mini" id="hsetAdd" type="button" hidden title="nový heal set jako kopie právě zobrazeného (pak v něm vyměň healera a uprav cooldowny)">＋</button><button class="mini" id="hsetRen" type="button" hidden title="přejmenovat heal set">✎</button><button class="mini" id="hsetDel" type="button" hidden title="smazat heal set i s jeho řádky">✕</button></span>
   <button class="btn-outline" id="nsrtAll" type="button" title="jeden společný NSRT reminder string pro všechny řádky z rosteru (tag = postavy z rosteru)">NSRT export</button>
   <span id="msg"></span>
   <span id="adminbox" hidden>
@@ -320,6 +328,7 @@
     <label style="display:inline-flex;gap:4px;align-items:center;width:auto" title="skrýt řádky speců, které v sestavě bosse / rosteru nemáme"><input type="checkbox" id="nsrtAllOnly" checked> jen roster</label>
     <label style="margin-left:auto;display:inline-flex;gap:4px;align-items:center;width:auto"><input type="checkbox" id="nsrtAllBoss" checked> i řádek Boss (tag everyone)</label>
     <label style="display:inline-flex;gap:4px;align-items:center;width:auto" title="dur:N – jak dlouho před časem se reminder ukáže (výchozí auto = nastavení NSRT)">dur (s) <input type="number" id="nsrtAllDur" min="0" step="1" placeholder="auto" style="width:4.5rem"></label></div>
+  <label id="nsrtAllSetLbl" hidden style="display:inline-flex;gap:6px;align-items:center;width:auto" title="který heal set (varianta healerských řádků) jde do exportu – předvybraný je ten, který sedí na healery v sestavě bosse">Heal set <select id="nsrtAllSet" style="width:auto"></select> <small id="nsrtAllSetInfo" class="prog" style="margin:0"></small></label>
   <div class="list" id="nsrtAllRows" style="max-height:14rem"></div>
   <label style="display:inline-flex;gap:4px;align-items:center;width:auto" title="před remindery se vloží poznámka z RaidPlan.io plánu bosse (rozpis skupin, značky…) – NSRT ji ukáže jako extra note"><input type="checkbox" id="nsrtAllNote"> i poznámka z RaidPlanu <small id="nsrtAllNoteInfo" class="prog" style="margin:0"></small></label>
   <label style="display:inline-flex;gap:4px;align-items:center;width:auto" title="jména hráčů v poznámce z RaidPlanu se přepíšou na postavy, které na tohoto bosse hrají podle sestavy (Gina → Ejakulátorka, „Houdy (Druid)“ → Tragicomix)"><input type="checkbox" id="nsrtAllChars" checked> jména postav místo hráčů</label>
@@ -410,7 +419,7 @@
     monk: "#00FF98", paladin: "#F48CBA", priest: "#FFFFFF", rogue: "#FFF468", shaman: "#0070DD", warlock: "#8788EE", warrior: "#C69B6D" };
 
   var state = { token: window.esAuth ? esAuth.token() : null, boss: null, doc: null, saved: null, updatedAt: null, edit: false, dirty: false,
-    pps: 6, roster: {}, onlyRoster: false, spellCache: {}, rankCache: {}, sel: null, bossHide: null, bossPack: null };
+    pps: 6, roster: {}, onlyRoster: false, onlyHeal: false, spellCache: {}, rankCache: {}, sel: null, bossHide: null, bossPack: null };
   var $ = function (id) { return document.getElementById(id); };
   var el = function (tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
@@ -527,6 +536,101 @@
       return o || String(a.player || "").localeCompare(String(b.player || ""), "cs"); // same spec: rows without player first, then by player
     });
   }
+  // ---------- heal sets ----------
+  // A heal set = one named variant of ALL healer rows (who heals + their cooldown plan). doc.rows always holds the healer
+  // rows of the ACTIVE set (doc.healSet); the other sets keep theirs in healSets[i].rows. Switching swaps them, so every
+  // other piece of code (import, export, editing, duration) keeps working on doc.rows.
+  function isHeal(r) { return !!r && !!SPEC[r.spec] && SPEC[r.spec].role === "heal"; }
+  function healSets() { return (state.doc && state.doc.healSets) || []; }
+  function healSetById(id) { return healSets().filter(function (x) { return x.id === id; })[0] || null; }
+  function normHealSets() {
+    var d = state.doc; if (!d) return;
+    if (!Array.isArray(d.healSets) || !d.healSets.length) { delete d.healSets; delete d.healSet; return; }
+    d.healSets.forEach(function (x, i) { x.id = Number(x.id) || i + 1; x.name = String(x.name || "Heal set " + (i + 1)); });
+    var act = healSetById(d.healSet) || d.healSets.filter(function (x) { return !x.rows; })[0] || d.healSets[0];
+    d.healSet = act.id;
+    if (act.rows && !d.rows.some(isHeal)) d.rows = d.rows.concat(act.rows);
+    delete act.rows;
+    d.healSets.forEach(function (x) { if (x !== act && !Array.isArray(x.rows)) x.rows = []; });
+    sortRows();
+  }
+  function healRowsOf(x) { return x.id === state.doc.healSet ? state.doc.rows.filter(isHeal) : x.rows || []; }
+  function switchHealSet(id) {
+    var d = state.doc, cur = healSetById(d.healSet), next = healSetById(id);
+    if (!cur || !next || cur === next) return false;
+    cur.rows = d.rows.filter(isHeal);
+    d.rows = d.rows.filter(function (r) { return !isHeal(r); }).concat(next.rows || []);
+    delete next.rows; d.healSet = next.id; sortRows(); state.sel = null;
+    return true;
+  }
+  /** healers of the boss lineup (or of the whole roster when the boss has no lineup): [{ slug, char }] */
+  function lineupHealers() {
+    var out = [];
+    Object.keys(state.roster).forEach(function (slug) { if (SPEC[slug] && SPEC[slug].role === "heal") state.roster[slug].forEach(function (c) { out.push({ slug: slug, char: c.char }); }); });
+    return out;
+  }
+  /** how well a set fits the lineup: a healer covered by a row assigned to them +2, by an unassigned row of their spec +1,
+   *  every row of the set that covers nobody −1 (a set planned around a healer who is not coming loses) */
+  function healSetScore(x) {
+    var rows = healRowsOf(x), score = 0, used = [];
+    lineupHealers().forEach(function (h) {
+      var mine = rows.filter(function (r) { return r.char && nkey(charNow(r.char)) === nkey(h.char); })[0];
+      var hit = mine || rows.filter(function (r) { return !r.char && r.spec === h.slug; })[0];
+      if (hit) { score += mine ? 2 : 1; if (used.indexOf(hit) < 0) used.push(hit); }
+    });
+    return score - rows.filter(function (r) { return used.indexOf(r) < 0; }).length;
+  }
+  /** the set that fits the lineup best (ties: the active one, then the first) – null when the doc has no sets */
+  function bestHealSet() {
+    var best = null, bs = -1e9, d = state.doc;
+    healSets().forEach(function (x) { var sc = healSetScore(x); if (sc > bs || (sc === bs && x.id === d.healSet)) { best = x; bs = sc; } });
+    return best;
+  }
+  /** outside edit mode: show the set that fits the lineup (returns true when it switched) */
+  function autoHealSet() { var b = !state.edit && state.doc ? bestHealSet() : null; return b ? switchHealSet(b.id) : false; }
+  function healSetLabel(x, best) {
+    var who = healRowsOf(x).map(function (r) { return r.player || (SPEC[r.spec] ? SPEC[r.spec].name.split(" ")[0] : r.spec); }).join(", ");
+    return x.name + (who ? " · " + who : " · bez healerů") + (best && best === x ? " ✓" : "");
+  }
+  function renderHealSets() {
+    var sets = healSets(), box = $("hsetBox"), sel = $("hset"), best = bestHealSet();
+    box.hidden = !sets.length && !state.edit; sel.hidden = !sets.length;
+    $("hsetAdd").hidden = !state.edit; $("hsetRen").hidden = $("hsetDel").hidden = !state.edit || !sets.length;
+    sel.innerHTML = ""; sets.forEach(function (x) { sel.appendChild(new Option(healSetLabel(x, best), String(x.id))); });
+    if (sets.length) sel.value = String(state.doc.healSet);
+  }
+  function addHealSet() {
+    if (!state.edit) return;
+    var d = state.doc, fresh = !healSets().length;
+    if (fresh) {
+      var first = prompt("Zatím tu žádný heal set není. Současné řádky healerů se stanou prvním setem – jak se má jmenovat?", "Heal set 1");
+      if (first == null) return;
+      d.healSets = [{ id: 1, name: first.trim() || "Heal set 1" }]; d.healSet = 1;
+    }
+    var name = prompt("Název nového heal setu (vznikne jako kopie právě zobrazeného – pak v něm vyměň healera a uprav cooldowny):", "Heal set " + (healSets().length + 1));
+    if (name == null) { if (fresh) { delete d.healSets; delete d.healSet; } return; }
+    var id = 1 + Math.max.apply(null, healSets().map(function (x) { return x.id; }));
+    var copy = JSON.parse(JSON.stringify(d.rows.filter(isHeal)));
+    copy.forEach(function (r) { r.events.forEach(function (e) { e.u = uid(); }); });
+    d.healSets.push({ id: id, name: name.trim() || "Heal set " + id, rows: copy });
+    switchHealSet(id); markDirty(); render();
+  }
+  function renameHealSet() {
+    var x = state.edit && healSetById(state.doc.healSet); if (!x) return;
+    var name = prompt("Název heal setu:", x.name); if (name == null || !name.trim()) return;
+    x.name = name.trim(); markDirty(); render();
+  }
+  function deleteHealSet() {
+    var d = state.doc, x = state.edit && healSetById(d.healSet); if (!x) return;
+    var sets = healSets();
+    if (sets.length === 1) {
+      if (!confirm("Zrušit heal sety? Řádky healerů tohoto (posledního) setu v timeline zůstanou.")) return;
+      delete d.healSets; delete d.healSet; markDirty(); render(); return;
+    }
+    if (!confirm("Smazat heal set „" + x.name + "“ i s jeho řádky healerů a casty?")) return;
+    var other = sets.filter(function (y) { return y !== x; })[0];
+    switchHealSet(other.id); d.healSets.splice(d.healSets.indexOf(x), 1); markDirty(); render();
+  }
   /** target: a row object = replace just that row (keeps its player), "new" = always add a row, undefined (bulk import) =
    *  replace every row of the spec (players kept) or add one if the spec is not in the doc yet */
   function importSpec(spec, fightIdx, target) {
@@ -571,6 +675,7 @@
       state.doc = d.data || emptyDoc(state.boss);
       if (!state.doc.bossRow) state.doc.bossRow = { lanes: [], events: [] };
       state.doc.spells = state.doc.spells || {}; state.doc.rows = state.doc.rows || [];
+      normHealSets(); autoHealSet();
       state.bossHide = null;
       try { var bh = localStorage.getItem("tlBossHide:" + state.boss); if (bh) state.bossHide = JSON.parse(bh); } catch (e) {}
       state.dirty = false; render();
@@ -584,7 +689,7 @@
   $("lset").addEventListener("change", function () {
     lineupSet = $("lset").value === "alt" ? "alt" : "main"; try { localStorage.setItem("tlLineupSet", lineupSet); } catch (e) {}
     rpNote = { boss: null, p: null, data: null, chars: null };
-    loadRoster().then(function () { buildRoster(); render(); });
+    loadRoster().then(function () { buildRoster(); if (state.doc) { autoHealSet(); render(); } });
   });
   function loadRoster() {
     return Promise.all([apiJson("/api/roster", { cache: "no-store" }), apiJson("/api/lineups" + (lineupSet === "alt" ? "?set=alt" : ""), { cache: "no-store" }).catch(function () { return {}; })]).then(function (r) {
@@ -675,7 +780,7 @@
 
   // ---------- render ----------
   function visibleRows() {
-    return state.doc.rows.filter(function (r) { return !state.onlyRoster || inRoster(r); });
+    return state.doc.rows.filter(function (r) { return (!state.onlyHeal || isHeal(r)) && (!state.onlyRoster || inRoster(r)); });
   }
   function render() {
     var d = state.doc, tl = $("tl"), pps = state.pps;
@@ -685,6 +790,7 @@
     $("save").hidden = !state.edit; $("save").disabled = !state.dirty; $("save").textContent = state.dirty ? "Uložit" : "Uloženo ✓"; $("edithint").hidden = !state.edit;
     $("addann").hidden = !state.edit || !!annRow();
     if (!d) return;
+    renderHealSets();
     var first = d.rows.filter(function (r) { return !isAnn(r); })[0];
     $("lorrgs").href = "https://lorrgs.io/spec_ranking/" + (first ? first.spec : "warlock-affliction") + "/" + state.boss;
     recalcDuration();
@@ -1239,6 +1345,20 @@
     return !!state.roster[r.spec];
   }
   function openNsrtAll() {
+    // heal sets: outside edit mode the export starts from the set that fits the boss lineup
+    if (healSets().length && autoHealSet()) render();
+    fillNsrtAll();
+    $("nsrtAllBoss").checked = true; $("nsrtAllDur").value = "";   // Boss row on, dur auto (NSRT setting)
+    buildNsrtAll(); wireRaidplanNote("nsrtAllNote", "nsrtAllNoteInfo", buildNsrtAll); $("dlgNsrtAll").showModal();
+  }
+  function fillNsrtAll() {
+    var sets = healSets(), best = bestHealSet(), ssel = $("nsrtAllSet");
+    $("nsrtAllSetLbl").hidden = !sets.length; ssel.innerHTML = "";
+    sets.forEach(function (x) { ssel.appendChild(new Option(healSetLabel(x, best), String(x.id))); });
+    if (sets.length) {
+      ssel.value = String(state.doc.healSet);
+      $("nsrtAllSetInfo").textContent = best && best.id !== state.doc.healSet ? "⚠ na sestavu sedí líp: " + best.name : "✓ = sedí na healery v sestavě";
+    }
     var box = $("nsrtAllRows"); box.innerHTML = "";
     state.doc.rows.forEach(function (r, i) {
       var sp = SPEC[r.spec] || {}, l = el("label"), n = r.events.filter(function (e) { return r.lanes.indexOf(e.id) >= 0; }).length;
@@ -1249,9 +1369,11 @@
     });
     if (!state.doc.rows.length) box.textContent = "Timeline nemá žádné řádky.";
     $("nsrtAllOnly").checked = true; box.classList.add("only");
-    $("nsrtAllBoss").checked = true; $("nsrtAllDur").value = "";   // Boss row on, dur auto (NSRT setting)
-    buildNsrtAll(); wireRaidplanNote("nsrtAllNote", "nsrtAllNoteInfo", buildNsrtAll); $("dlgNsrtAll").showModal();
   }
+  $("nsrtAllSet").addEventListener("change", function (ev) {
+    ev.stopPropagation();
+    if (switchHealSet(Number($("nsrtAllSet").value))) { render(); fillNsrtAll(); buildNsrtAll(); }
+  });
   function buildNsrtAll() {
     var dur = Number($("nsrtAllDur").value) || 0, all = [], rows = 0;
     $("nsrtAllRows").querySelectorAll("label").forEach(function (l) {
@@ -1266,7 +1388,7 @@
     all.sort(function (a, b) { return a.ts - b.ts; });
     var pre = raidplanPrefix("nsrtAllNote", "nsrtAllChars");
     $("nsrtAllOut").value = pre.concat([nsrtHeader()], all.map(function (x) { return x.line; })).join("\n");
-    $("nsrtAllHint").textContent = rows + " řádků" + ($("nsrtAllBoss").checked ? " + Boss" : "") + " · " + all.length + " reminderů" + (pre.length ? " + poznámka z RaidPlanu" : "") + ". Čas je relativní k začátku fáze (ph:); EncounterID = ID bosse. Hráči podle: " + state.rosterFrom + ".";
+    $("nsrtAllHint").textContent = rows + " řádků" + ($("nsrtAllBoss").checked ? " + Boss" : "") + " · " + all.length + " reminderů" + (pre.length ? " + poznámka z RaidPlanu" : "") + ". Čas je relativní k začátku fáze (ph:); EncounterID = ID bosse. Hráči podle: " + state.rosterFrom + (healSets().length ? " · heal set: " + healSetById(state.doc.healSet).name : "") + ".";
   }
   $("nsrtAll").addEventListener("click", openNsrtAll);
   $("nsrtAllRows").addEventListener("change", buildNsrtAll);
@@ -1474,9 +1596,14 @@
   $("zoomOut").addEventListener("click", function () { setZoom(state.pps / 1.2); });
   $("onlyRoster").addEventListener("change", function () { state.onlyRoster = $("onlyRoster").checked; try { localStorage.setItem("tlRoster", state.onlyRoster ? "1" : ""); } catch (e) {} if (state.doc) render(); });
   $("edit").addEventListener("click", function () { state.edit = true; msg(""); render(); });
+  $("onlyHeal").addEventListener("change", function () { state.onlyHeal = $("onlyHeal").checked; try { localStorage.setItem("tlHeal", state.onlyHeal ? "1" : ""); } catch (e) {} if (state.doc) render(); });
+  $("hset").addEventListener("change", function () { if (state.doc && switchHealSet(Number($("hset").value))) { hidePop(); render(); } });
+  $("hsetAdd").addEventListener("click", addHealSet);
+  $("hsetRen").addEventListener("click", renameHealSet);
+  $("hsetDel").addEventListener("click", deleteHealSet);
   $("cancel").addEventListener("click", function () {
     if (state.dirty && !confirm("Zahodit neuložené změny?")) return;
-    state.doc = state.saved ? JSON.parse(state.saved) : emptyDoc(state.boss); state.dirty = false; state.edit = false; hidePop(); render();
+    state.doc = state.saved ? JSON.parse(state.saved) : emptyDoc(state.boss); state.dirty = false; state.edit = false; normHealSets(); autoHealSet(); hidePop(); render();
   });
   $("save").addEventListener("click", save);
   $("import").addEventListener("click", openImport);
@@ -1489,7 +1616,8 @@
   if (window.esAuth) esAuth.onChange(function (t) { state.token = t; if (!t) { state.edit = false; } if (state.doc) render(); });
   window.addEventListener("beforeunload", function (ev) { if (state.dirty) { ev.preventDefault(); ev.returnValue = ""; } });
 
-  try { state.pps = Number(localStorage.getItem("tlZoom")) || 6; state.onlyRoster = localStorage.getItem("tlRoster") === "1"; } catch (e) {}
+  try { state.pps = Number(localStorage.getItem("tlZoom")) || 6; state.onlyRoster = localStorage.getItem("tlRoster") === "1"; state.onlyHeal = localStorage.getItem("tlHeal") === "1"; } catch (e) {}
+  $("onlyHeal").checked = state.onlyHeal;
   $("onlyRoster").checked = state.onlyRoster;
   state.boss = bossFromHash() || "the-coiled-altar"; bsel.value = state.boss;
   loadRoster().then(load);
