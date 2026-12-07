@@ -3,7 +3,7 @@
   lineups.html - Boss sestavy: 20 hráčů na každého bosse (GET /api/lineups), náhrada listu „Boss sestavy“.
   Slot je jméno hráče, nebo "Hráč (Classa)" když má hrát jinou postavu než main (Glasolo (Paladin)) – dropdown
   nabízí každého hráče jednou za každou classu, kterou má v rosteru. Buňky mají barvu classy zvolené postavy; hráč s absencí na datum bosse je červený (nepřijde) /
-  oranžový (přijde dýl), duplicita v sestavě má červené jméno, hráč mimo roster šedou. Přihlášený admin
+  oranžový (přijde dýl), „Kupec N“ = boostovaný kupec místo hráče (tmavá buňka se zlatým písmem, bez rosteru/absencí), duplicita v sestavě má červené jméno, hráč mimo roster šedou. Přihlášený admin
   upravuje přímo v tabulce (dropdown hráčů, datum) a ukládá PUT /api/lineups. web/build.mjs (Cloudflare build → dist/) kopíruje do kořene repa.
   Stejná data čte tools/raidplan/raidplan.py --boss (přes /api/lineups.csv) a bot docházky.
 -->
@@ -37,12 +37,14 @@
   .lu th .links a { color: var(--accent); text-decoration: none; font-size: 11px; font-weight: 400; margin-right: 7px; }
   .lu th .meta { display: block; font-size: 11.5px; color: var(--muted); font-weight: 400; }
   .lu th .meta .cnt.full { color: var(--accent); }
+  .lu th .meta .buy { color: #f5c542; }
   .lu td.no { color: var(--muted); font-size: 10.5px; text-align: right; padding: 0 3px 0 0; }
   .lu td.slot { border-radius: 3px; color: #111; font-weight: 600; line-height: 1.4; }
   .lu td.slot.empty { background: rgba(255,255,255,.04); color: var(--muted); font-weight: 400; }
   .lu td.slot.absent { background: #E06666 !important; text-decoration: line-through; }
   .lu td.slot.late { background: #F6B26B !important; }
   .lu td.slot.unknown { background: #666 !important; color: #eee; }
+  .lu td.slot.buyer { background: #3a3116; color: #f5c542; box-shadow: inset 0 0 0 1px #8a6d1a; }
   .lu td.slot.dup { color: #b00000 !important; }
   .lu td.slot small { font-size: 9.5px; font-weight: 500; opacity: .8; margin-left: 3px; }
   .lu td.slot.nospec { box-shadow: inset 0 0 0 2px #c0392b; }
@@ -121,7 +123,7 @@
 </div>
 
 <div class="wrap"><table class="lu" id="lu"><thead></thead><tbody></tbody></table></div>
-<div class="legend"><span><i style="background:#E06666"></i>nepřijde (omluvenka na datum bosse)</span><span><i style="background:#F6B26B"></i>přijde dýl</span><span><i style="background:#666"></i>není v rosteru</span><span style="color:#e05050">červené jméno = dvakrát v sestavě</span></div>
+<div class="legend"><span><i style="background:#E06666"></i>nepřijde (omluvenka na datum bosse)</span><span><i style="background:#F6B26B"></i>přijde dýl</span><span><i style="background:#3a3116;box-shadow:inset 0 0 0 1px #8a6d1a"></i>kupec (boost)</span><span><i style="background:#666"></i>není v rosteru</span><span style="color:#e05050">červené jméno = dvakrát v sestavě</span></div>
 <p class="hint" id="hint"></p>
 </div>
 </div>
@@ -161,6 +163,8 @@
     "Warlock": { affliction: "dps", demonology: "dps", destruction: "dps" },
     "Warrior": { arms: "dps", fury: "dps", protection: "tank" }
   };
+  // "Kupec 1", "Kupec 2" … = boostovaný kupec (není v rosteru, na bossovi jen leží); raidplan.py na něj přejmenuje marker i assignmenty hráče, kterého nahradil
+  function isBuyer(name) { return /^kupec(\s*\d+)?$/.test(nk(name)); }
   function specLabel(sp) { return String(sp || "").replace(/_/g, " "); }
   // slot = "Hráč" (main), "Hráč (Classa)" (plays the alt of that class) or "Hráč (Classa / spec)" (spec chosen for this boss)
   function splitSlot(slot) {
@@ -219,10 +223,10 @@
     var list = state.edit ? state.draft : state.bosses;
     $("#page").classList.toggle("edit", state.edit);
     var head = "<tr><th></th>" + list.map(function (b, bi) {
-      var n = b.slots.filter(Boolean).length;
+      var n = b.slots.filter(Boolean).length, nb = b.slots.filter(isBuyer).length;
       return "<th><span class=\"boss\">" + esc(b.no + " " + b.name) + "</span><span class=\"links\"><a href=\"" + esc(b.planView) + "\" target=\"_blank\" rel=\"noopener\">Plán ↗</a><a href=\"" + esc(b.guideUrl.replace(/^https?:\/\/[^/]+\/raid/, "raid.html")) + "\">Taktika ↗</a></span>" +
         (state.edit ? '<input type="date" value="' + esc(b.date) + '" data-b="' + bi + '" data-f="date">' + (bi > 0 ? '<br><button class="mini" type="button" data-b="' + bi + '" data-act="copyprev" title="zkopírovat sestavu předchozího bosse">← kopírovat ' + esc(list[bi - 1].no) + "</button>" : "")
-                    : '<span class="meta">' + (b.date ? esc(czDate(b.date)) : "bez data") + ' · <span class="cnt' + (n === state.size ? " full" : "") + '">' + n + "/" + state.size + "</span></span>") +
+                    : '<span class="meta">' + (b.date ? esc(czDate(b.date)) : "bez data") + ' · <span class="cnt' + (n === state.size ? " full" : "") + '">' + n + "/" + state.size + "</span>" + (nb ? ' · <span class="buy" title="boostovaní kupci v sestavě">' + nb + "× kupec</span>" : "") + "</span>") +
         "</th>";
     }).join("") + "</tr>";
     var rows = [];
@@ -231,7 +235,8 @@
         var slot = b.slots[i] || "", sp = splitSlot(slot), name = sp.name, info = slot ? playerInfo(slot) : null, cls = [], why = "", style = "";
         if (!slot) cls.push("empty");
         else {
-          if (!info) { cls.push("unknown"); why = "není v rosteru"; }
+          if (isBuyer(slot)) { cls.push("buyer"); why = "kupec (boost) – v RaidPlanu převezme marker a assignmenty hráče, kterého nahradil"; }
+          else if (!info) { cls.push("unknown"); why = "není v rosteru"; }
           else {
             style = "background:" + (CLASS_COLOR[info.cls.toLowerCase()] || "#999");
             if (info.badClass) why = "postava classy " + info.badClass + " není v rosteru – bere se main";
@@ -247,7 +252,7 @@
           ? '<select class="spec" data-b="' + bi + '" data-s="' + i + '" data-f="spec" title="spec na tohoto bosse (hráč má víc možností)"><option value="">spec?</option>' +
             info.choices.map(function (x) { return '<option value="' + esc(x) + '"' + (x === sp.spec ? " selected" : "") + ">" + esc(specLabel(x)) + "</option>"; }).join("") + "</select>" : "";
         var inner = state.edit
-          ? '<select data-b="' + bi + '" data-s="' + i + '"><option value="">–</option>' + optionsFor(slot) + "</select>" + specSel
+          ? '<select data-b="' + bi + '" data-s="' + i + '"><option value="">–</option>' + optionsFor(slot, b) + "</select>" + specSel
           : esc(name || "–") + (sp.cls && (!info || info.alt || info.badClass) ? "<small>" + esc(sp.cls) + "</small>" : "") + (sp.spec ? "<small>" + esc(specLabel(sp.spec)) + "</small>" : "");
         return '<td class="slot ' + cls.join(" ") + '" style="' + style + '"' + (why ? ' title="' + esc(why) + '"' : "") + ">" + inner + "</td>";
       }).join("") + "</tr>");
@@ -258,12 +263,12 @@
     $("#alldate").hidden = !state.edit;
     if (state.edit && !bodyOnly) { var ds = list.map(function (b) { return b.date; }); $("#alldateInput").value = ds.length && ds.every(function (d) { return d === ds[0]; }) ? ds[0] || "" : ""; }
     $("#edit").hidden = state.edit; $("#save").hidden = !state.edit; $("#cancel").hidden = !state.edit;
-    $("#hint").textContent = state.edit ? "Vyber hráče v každém slotu (dropdown; hráč s více classami je v seznamu jednou za každou – „Glasolo (Paladin)“ = hraje alta; když má hráč na výběr víc speců – třeba healer priest nebo dvě postavy stejné classy – vyber v druhém dropdownu spec na tohoto bosse, červený rámeček = spec ještě nevybraný; podle něj se řadí do Timeline a kreslí ikona v RaidPlanu), nastav datum raidu u bosse (nebo „Datum všech bossů“ nahoře najednou – jednotlivé datum jde pak ještě upravit), nebo zkopíruj sestavu předchozího bosse. Nic se neuloží, dokud nedáš Uložit. Po uložení dej „Synchronizovat plány“, aby se změny propsaly do RaidPlan.io."
+    $("#hint").textContent = state.edit ? "Vyber hráče v každém slotu (dropdown; hráč s více classami je v seznamu jednou za každou – „Glasolo (Paladin)“ = hraje alta; když má hráč na výběr víc speců – třeba healer priest nebo dvě postavy stejné classy – vyber v druhém dropdownu spec na tohoto bosse, červený rámeček = spec ještě nevybraný; podle něj se řadí do Timeline a kreslí ikona v RaidPlanu), nastav datum raidu u bosse (nebo „Datum všech bossů“ nahoře najednou – jednotlivé datum jde pak ještě upravit), nebo zkopíruj sestavu předchozího bosse. Boost: místo hráče vyber nahoře v seznamu „Kupec N“ (kolik kupců, tolik slotů) – synchronizace pak v RaidPlanu přepíše marker i assignmenty nahrazeného hráče na kupce. Nic se neuloží, dokud nedáš Uložit. Po uložení dej „Synchronizovat plány“, aby se změny propsaly do RaidPlan.io."
       : "Sestavy čte tools/raidplan/raidplan.py --boss (přejmenování markerů v RaidPlan.io) a bot docházky na Discordu. Datum bosse určuje, čí omluvenky se v jeho sloupci ukážou.";
   }
   // jeden plochý seznam podle abecedy (roster i lavička dohromady); hráč s postavami více class je tam jednou za každou classu
   var optCache = null, optValues = null;
-  function optionsFor(sel) {
+  function optionsFor(sel, boss) {
     if (!optCache) {
       var items = [];
       state.roster.forEach(function (p) {
@@ -279,9 +284,14 @@
       optValues = {}; items.forEach(function (it) { optValues[it.value] = true; });
       optCache = items.map(function (it) { return '<option value="' + esc(it.value) + '">' + esc(it.label) + "</option>"; }).join("");
     }
-    var html = optCache, sp = splitSlot(sel), info = sel ? playerInfo(sel) : null;
+    // kupci: ti, co už v sestavě bosse jsou, + další volné číslo (vždy nahoře v seznamu)
+    var used = (boss ? boss.slots : []).filter(isBuyer), top = used.length;
+    used.forEach(function (s) { top = Math.max(top, +(/\d+/.exec(s) || [0])[0]); });
+    var buyers = []; for (var bn = 1; bn <= Math.min(top + 1, state.size); bn++) buyers.push("Kupec " + bn);
+    if (isBuyer(sel) && buyers.indexOf(sel) < 0) buyers.push(sel);
+    var html = buyers.map(function (v) { return '<option value="' + esc(v) + '">💰 ' + esc(v) + "</option>"; }).join("") + optCache, sp = splitSlot(sel), info = sel ? playerInfo(sel) : null;
     if (sp.spec) sel = info ? slotValue(sp.name, info.cls, info.mainCls, "") : slotValue(sp.name, sp.cls, "", "");   // option = slot without the spec
-    if (sel && !optValues[sel]) html += '<option value="' + esc(sel) + '">' + esc(sel) + (info ? "" : " (mimo roster)") + "</option>";
+    if (sel && !optValues[sel] && !isBuyer(sel)) html += '<option value="' + esc(sel) + '">' + esc(sel) + (info ? "" : " (mimo roster)") + "</option>";
     return html.replace('value="' + esc(sel) + '"', 'value="' + esc(sel) + '" selected');
   }
   // nadřazené datum → všem bossům; opačně (změna u bosse) se do něj nepropisuje

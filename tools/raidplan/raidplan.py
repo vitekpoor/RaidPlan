@@ -565,6 +565,19 @@ def load_plans_file(path):
     return plans
 
 
+# Boost buyers: a lineup slot "Kupec 1", "Kupec 2" … is a paying guest who
+# takes a raid spot (dies at the pull, we kill the boss for them). They are
+# not in the Roster; the sync hands them the marker and every assignment of
+# the player they replace, and gives the spot back when a raider returns.
+BUYER_RE = re.compile(r"^kupec(?:\s*\d+)?$")
+BUYER_ASSET = "game/wow/raid/skull.png"
+BUYER_BORDER = "#888888"
+
+
+def is_buyer(name):
+    return bool(BUYER_RE.match(norm(name)))
+
+
 SLOT_CLASS_RE = re.compile(r"^(.*?)\s*\(([^()]+)\)\s*$")
 
 
@@ -641,22 +654,30 @@ def lineup_renames(doc, lineup, roster, extra_renames):
     yet in the plan, paired by roster role (tank/heal/dps). extra_renames
     (from the command line) always win. leftovers = (to_add, to_remove) that
     could not be paired and need manual editing in RaidPlan."""
-    known, unknown = [], []
+    known, unknown, buyers = [], [], {}   # buyers: norm -> lineup spelling
     for p in lineup["players"]:
+        if is_buyer(p):
+            buyers.setdefault(norm(p), p.strip())
+            continue
         hit = roster_lookup(roster, p)
         (known if hit else unknown).append(hit[0] if hit else p)
+    if buyers:
+        print(f"  buyers in the lineup: {', '.join(buyers.values())}")
     if unknown:
         print(f"  WARNING: lineup names not in the Roster (ignored): "
               f"{', '.join(unknown)}")
     dupes = {n for n in known if known.count(n) > 1}
     if dupes:
         print(f"  WARNING: duplicated in the lineup: {', '.join(sorted(dupes))}")
-    lineup_norm = {norm(p) for p in known}
+    lineup_norm = {norm(p) for p in known} | set(buyers)
 
     plan_display = {}  # norm(roster name) -> marker text as spelled in the plan
     for node in doc["nodes"]:
         if node["type"] == "marker":
             txt = (node["attr"].get("text") or "").strip()
+            if txt and is_buyer(txt):
+                plan_display.setdefault(norm(txt), txt)
+                continue
             hit = roster_lookup(roster, txt) if txt else None
             if hit:
                 plan_display.setdefault(norm(hit[0]), txt)
@@ -664,25 +685,34 @@ def lineup_renames(doc, lineup, roster, extra_renames):
     extra_norm = {norm(o) for o in extra_renames}
     removed = [n for n in plan_display
                if n not in lineup_norm and n not in extra_norm]
-    added = [norm(p) for p in known if norm(p) not in plan_display]
+    # raiders first, buyers last: a buyer only takes a spot no raider wants
+    added = ([norm(p) for p in known if norm(p) not in plan_display]
+             + [b for b in buyers if b not in plan_display])
 
     renames = dict(extra_renames)
-    used = set()
-    role_of = lambda n: roster[n][2] if n in roster else ""
+    used, pair = set(), {}
+    role_of = lambda n: ("buyer" if is_buyer(n)
+                         else roster[n][2] if n in roster else "")
+    name_of = lambda n: buyers[n] if n in buyers else roster[n][0]
+    # pass 1: raider -> raider of the same role (for EVERY dropped player
+    # before anyone settles for less); pass 2: whoever is still free
     for rn in removed:
-        # same role first, then anyone still free
-        cand = next((a for a in added if a not in used
-                     and role_of(a) == role_of(rn)), None)
-        if cand is None:
-            cand = next((a for a in added if a not in used), None)
-        if cand is None:
+        cand = next((a for a in added if a not in used and a not in buyers
+                     and not is_buyer(rn) and role_of(a) == role_of(rn)), None)
+        if cand is not None:
+            used.add(cand); pair[rn] = cand
+    for rn in removed:
+        if rn in pair:
             continue
-        used.add(cand)
-        renames[plan_display[rn]] = roster[cand][0]
+        cand = next((a for a in added if a not in used), None)
+        if cand is not None:
+            used.add(cand); pair[rn] = cand
+    for rn, cand in pair.items():
+        renames[plan_display[rn]] = name_of(cand)
         print(f"  swap: {plan_display[rn]} ({role_of(rn) or '?'}) -> "
-              f"{roster[cand][0]} ({role_of(cand) or '?'})")
+              f"{name_of(cand)} ({role_of(cand) or '?'})")
     to_remove = [plan_display[n] for n in removed if plan_display[n] not in renames]
-    to_add = [roster[a][0] for a in added if a not in used]
+    to_add = [name_of(a) for a in added if a not in used]
     return renames, (to_add, to_remove)
 
 
@@ -1268,8 +1298,11 @@ def process_plan(code, args, doc, plan, renames, roster, text_map=None, groups=N
     sync_icons = args.sync_names or getattr(args, "sync_icons", False)
     plan_specs = plan_spec_hints(doc, roster)
     for old, new in renames.items():
-        hit = roster_lookup(roster, new)
-        if hit:
+        hit = None if is_buyer(new) else roster_lookup(roster, new)
+        if is_buyer(new):
+            print(f"  {old} -> {new}: boost buyer — takes the marker and assignments, "
+                  f"class icon becomes a skull")
+        elif hit:
             new_class[old] = hit
             print(f"  {old} -> {new}: {new} is {hit[1]} ({hit[2]}"
                   f"{', spec ' + hit[3] if hit[3] else ''}"
@@ -1329,7 +1362,14 @@ def process_plan(code, args, doc, plan, renames, roster, text_map=None, groups=N
                         marker_hits += 1
                     hits[norm(hit_key)] = hits.get(norm(hit_key), 0) + 1
                     info = new_class.get(hit_key)
-                    if info:
+                    if is_buyer(renames[hit_key]):
+                        # buyer: skull instead of the replaced player's class icon
+                        if ASSET_RE.match(attr.get("asset") or ""):
+                            attr["asset"] = BUYER_ASSET
+                            if attr.get("border"):
+                                attr["border"] = BUYER_BORDER
+                            icon_hits += 1
+                    elif info:
                         disp, cls, role, sheet_spec = info[:4]
                         if sync_marker_icon(attr, cls, role, sheet_spec, disp, plan_specs):
                             icon_hits += 1

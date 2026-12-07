@@ -3,6 +3,8 @@
 //                           a slot is the player name, or "Player (Class)" when they bring a character of another
 //                           class than their main (lineups.html dropdown lists dual-class players once per class;
 //                           raidplan.py swaps icon/role to that alt, attendance.py strips the suffix)
+//                           "Kupec 1", "Kupec 2" … = a boosted buyer taking the slot (not in the roster; raidplan.py
+//                           hands them the marker + assignments of the player they replace)
 //   PUT /api/lineups        (admin) { bosses: [{ no, date, slots, planView? }] } – bosses not sent are left as they are
 //   GET /api/lineups.csv    the old sheet layout (Boss / Odkazy / Datum / Hráčů / blank / 1..20) read by
 //                           tools/raidplan/raidplan.py --boss and tools/attendance/attendance.py
