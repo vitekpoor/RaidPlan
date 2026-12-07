@@ -1,4 +1,5 @@
 // Roster: players + their characters (tables roster_players, roster_characters – 0003).
+//   (note = private: "" unless the request has a valid admin Authorization header – same for the CSV "Poznámka" column)
 //   GET  /api/roster          (public, edge-cached 60 s) { players: [{ id, name, bench, note, characters: [{ id, name, realm, label, class, role, spec, main }] }] }
 //   GET  /api/roster.csv      (public) sheet-compatible CSV: "Hráč","Main char","Main classa","Main role","","Alt char","Alt classa",
 //                             "Alt role","Poznámka","Main spec","Alt spec" + a "LAVIČKA" separator row before bench players –
@@ -16,7 +17,7 @@
 // the plain name while it is unique in the roster, "Name-Realm" (realm without spaces/hyphens, the in-game form) for
 // characters whose name appears more than once. Unique names therefore behave exactly as before.
 
-import { json, nameKey, realmKey, nowIso, csvLine, CORS } from "./lib.js";
+import { json, nameKey, realmKey, nowIso, csvLine, CORS, requireAdmin } from "./lib.js";
 import { resetResultsMemo } from "./results.js";
 import { resetExtrasMemo } from "./queue.js";
 
@@ -66,11 +67,24 @@ export function rosterCacheKey(url) {
   return new Request(new URL("/api/roster", url.origin).toString(), { method: "GET" });
 }
 
-export async function getRoster(env, ctx, url) {
+/** true when the request carries a valid admin login (or the API token) – only then are player notes sent out */
+async function isAdmin(request, env) {
+  return !!request && !!request.headers.get("authorization") && (await requireAdmin(request, env)) === null;
+}
+
+// Player notes ("Poznámka") are PRIVATE: the public roster (JSON and CSV) carries note "" for everyone; a request with a
+// valid admin Authorization header gets them (never cached). roster.html shows the column only to a logged-in admin.
+export async function getRoster(env, ctx, url, request) {
+  if (await isAdmin(request, env)) {
+    const all = await loadRoster(env);
+    let upd = null;
+    all.forEach((p) => { if (!upd || p.updatedAt > upd) upd = p.updatedAt; });
+    return json({ ok: true, updated: upd, count: all.length, notes: true, players: all }, 200, { "cache-control": "no-store" });
+  }
   const cache = caches.default, key = rosterCacheKey(url);
   const hit = await cache.match(key);
   if (hit) return hit;
-  const players = await loadRoster(env);
+  const players = (await loadRoster(env)).map((p) => ({ ...p, note: "" }));
   let updated = null;
   players.forEach((p) => { if (!updated || p.updatedAt > updated) updated = p.updatedAt; });
   const res = json({ ok: true, updated, count: players.length, players }, 200, { "cache-control": `public, max-age=0, s-maxage=${ROSTER_CACHE_SECONDS}` });
@@ -78,8 +92,9 @@ export async function getRoster(env, ctx, url) {
   return res;
 }
 
-export async function getRosterCsv(env) {
-  const players = await loadRoster(env);
+export async function getRosterCsv(env, request) {
+  const admin = await isAdmin(request, env);
+  const players = (await loadRoster(env)).map((p) => (admin ? p : { ...p, note: "" }));
   const lines = [csvLine(["Hráč", "Main char", "Main classa", "Main role", "", "Alt char", "Alt classa", "Alt role", "Poznámka", "Main spec", "Alt spec"])];
   let benchStarted = false;
   for (const f of flatRoster(players)) {

@@ -126,8 +126,8 @@ async function route(request, env, ctx, url) {
   // ---- roster (worker/roster.js) + admin login
   if (path === "/api/admin/login" && method === "POST") return adminLogin(request, env);
   if (path === "/api/admin/check" && method === "GET") return admin(() => json({ ok: true }));
-  if (path === "/api/roster" && method === "GET") return getRoster(env, ctx, url);
-  if (path === "/api/roster.csv" && method === "GET") return getRosterCsv(env);
+  if (path === "/api/roster" && method === "GET") return getRoster(env, ctx, url, request);
+  if (path === "/api/roster.csv" && method === "GET") return getRosterCsv(env, request);
   if (path === "/api/roster" && method === "PUT") return admin(() => putRoster(request, env, ctx, url));
 
   // ---- absence (worker/absence.js)
