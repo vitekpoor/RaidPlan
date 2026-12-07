@@ -675,7 +675,7 @@
 
   // ---------- render ----------
   function visibleRows() {
-    return state.doc.rows.filter(function (r) { return isAnn(r) || !state.onlyRoster || state.roster[r.spec]; });
+    return state.doc.rows.filter(function (r) { return !state.onlyRoster || inRoster(r); });
   }
   function render() {
     var d = state.doc, tl = $("tl"), pps = state.pps;
@@ -1230,7 +1230,14 @@
     if (chars.length) return chars.join(" ");
     return SPEC_ID[r.spec] ? String(SPEC_ID[r.spec]) : "everyone";
   }
-  function inRoster(r) { return isAnn(r) || !!(r.char || state.roster[r.spec]); }
+  /** is the row ours on this boss? A row assigned to a player counts only when that player (by player or character
+   *  name) is in the boss lineup – whatever spec the row says; an unassigned row when the lineup has its spec.
+   *  Same rule for the "jen roster" view and the NSRT export (a row of a player who is not coming is not exported). */
+  function inRoster(r) {
+    if (isAnn(r)) return true;
+    if (r.char) return String(r.char).split(/\s+/).filter(Boolean).some(function (n) { return !!(state.nameMap || {})[nkey(n)]; });
+    return !!state.roster[r.spec];
+  }
   function openNsrtAll() {
     var box = $("nsrtAllRows"); box.innerHTML = "";
     state.doc.rows.forEach(function (r, i) {
