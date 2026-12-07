@@ -574,8 +574,12 @@ def load_roster_tab(with_alts=False):
     return (roster, alts) if with_alts else roster
 
 
-def load_plans_file(path):
-    """Parse venomabyss_plans.txt -> {'01': {name, code, key}, ...}."""
+def load_plans_file(path, lineup_set="main"):
+    """Parse venomabyss_plans.txt -> {'01': {name, code, key}, ...}.
+    Each boss has its MAIN plan (view:/edit: lines) and, once --make-alt has
+    cloned it, an ALT plan (alt-view:/alt-edit: lines) for the alt-raid
+    lineup. lineup_set picks which pair ends up in code/key; a boss without
+    a plan for that set has neither."""
     plans, cur = {}, None
     try:
         f = open(path, encoding="utf-8-sig")
@@ -591,13 +595,54 @@ def load_plans_file(path):
                 cur = m.group(1)
                 plans[cur] = {"name": m.group(2).strip()}
                 continue
-            m = re.match(r"^(view|edit):\s*(\S+)", line)
-            if m and cur:
-                code, key = plan_code(m.group(2))
+            m = re.match(r"^(alt-)?(view|edit):\s*(\S+)", line)
+            if m and cur and ("alt" if m.group(1) else "main") == lineup_set:
+                code, key = plan_code(m.group(3))
                 plans[cur]["code"] = code
-                if m.group(1) == "edit" and key:
+                if m.group(2) == "edit" and key:
                     plans[cur]["key"] = key
     return plans
+
+
+def make_alt_plans(args):
+    """--make-alt: clone every boss's MAIN plan into an ALT plan (named
+    "<name> (ALT)") and write its alt-view:/alt-edit: links into the plans
+    file. Bosses that already have an alt plan are left alone."""
+    main = load_plans_file(args.plans_file, "main")
+    alt = load_plans_file(args.plans_file, "alt")
+    with open(args.plans_file, encoding="utf-8-sig") as f:
+        lines = f.read().split("\n")
+    made = 0
+    for num in sorted(main):
+        info = main[num]
+        if "code" not in info:
+            continue
+        if "code" in alt.get(num, {}):
+            print(f"{num} {info['name']}: alt plan exists (https://raidplan.io/plan/{alt[num]['code']})")
+            continue
+        print(f"{num} {info['name']}: cloning {info['code']} ...")
+        if args.dry_run:
+            continue
+        clone = http_json(f"https://raidplan.io/api/plans/{info['code']}/clone", payload={})
+        code, key = clone["plan"]["code"], clone["access_key"]
+        # the links go into the file BEFORE the rename, so a failed rename
+        # never loses the key of a plan that already exists
+        at = next(i for i, l in enumerate(lines) if re.match(rf"^{num}\s", l.strip()))
+        end = at + 1
+        while end < len(lines) and re.match(r"^\s*(alt-)?(view|edit):", lines[end]):
+            end += 1
+        lines[end:end] = [f"  alt-view: https://raidplan.io/plan/{code}",
+                          f"  alt-edit: https://raidplan.io/plan/{code}/{key}"]
+        with open(args.plans_file, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines))
+        try:
+            plan, doc = fetch_plan(code)
+            save_plan(code, key, doc, f"{plan['name']} (ALT)")
+            print(f"  -> https://raidplan.io/plan/{code}  '{plan['name']} (ALT)'")
+        except Exception as e:  # noqa: BLE001 — the clone exists and is recorded
+            print(f"  -> https://raidplan.io/plan/{code}  (WARNING: rename failed: {e})")
+        made += 1
+    print(f"\n{made} alt plan(s) created." if not args.dry_run else "\nDry run — nothing cloned.")
 
 
 # Boost buyers: a lineup slot "Kupec 1", "Kupec 2" … is a paying guest who
@@ -631,13 +676,15 @@ def split_slot(cell):
             spec.strip().lower().replace("_", "").replace(" ", ""))
 
 
-def load_lineups():
+def load_lineups(lineup_set="main"):
     """Boss sestavy tab -> {'01': {'header': ..., 'date': ..., 'players': [...],
     'classes': {norm(player): class_key}, 'specs': {norm(player): spec}}}
     (classes only for slots written as "Player (Class)", specs only for
     "Player (Class / spec)")."""
     # lineups live in the guild database (Worker API, same layout the sheet tab had; edited on lineups.html)
     lineups_url = os.environ.get("ES_LINEUPS_URL", "https://eternal-shadows.vitek-poor.workers.dev/api/lineups.csv")
+    if lineup_set != "main":   # the alt raid has its own lineups (lineups.html switch Main / Alt)
+        lineups_url += ("&" if "?" in lineups_url else "?") + "set=" + lineup_set
     rows = list(csv.reader(io.StringIO(http_bytes(lineups_url).decode("utf-8", "replace"))))
     if not rows:
         sys.exit(f"Lineups are empty or unreachable ({lineups_url}).")
@@ -864,9 +911,11 @@ def char_text_map(lineup_players, renames, roster, chars=False):
 
 def boss_mode(args, cli_renames):
     """--boss NN [NN ...] | all — sync plans with the Boss sestavy tab."""
-    plans = load_plans_file(args.plans_file)
+    plans = load_plans_file(args.plans_file, args.set)
+    print(f"Lineup set: {args.set.upper()}" + (" (alt raid — its own lineups and its own plans)"
+                                             if args.set == "alt" else ""))
     print(f"Loading '{LINEUP_TAB}' and '{ROSTER_TAB}' tabs ...")
-    lineups = load_lineups()
+    lineups = load_lineups(args.set)
     roster, alts = load_roster_tab(with_alts=True)
     print(f"  {len(lineups)} boss lineups, {len(roster)} roster players")
 
@@ -886,7 +935,9 @@ def boss_mode(args, cli_renames):
             print(f"  no '{num} ...' column in {LINEUP_TAB} — skipped")
             continue
         if "key" not in info:
-            print(f"  no edit link in {os.path.basename(args.plans_file)} — skipped")
+            print(f"  no {'alt-' if args.set == 'alt' else ''}edit link in "
+                  f"{os.path.basename(args.plans_file)} — skipped"
+                  + (" (create the alt plans with: raidplan.py --make-alt)" if args.set == "alt" else ""))
             continue
         n = len(lu["players"])
         print(f"  lineup: {n} players" +
@@ -932,7 +983,7 @@ def list_backups(plans):
 
 def restore_mode(args):
     """--restore [FILE|latest|revN]: push a backup document back to its plan."""
-    plans = load_plans_file(args.plans_file) if os.path.isfile(args.plans_file) else {}
+    plans = load_plans_file(args.plans_file, args.set) if os.path.isfile(args.plans_file) else {}
     if args.list_backups:
         list_backups(plans)
         return
@@ -1216,6 +1267,13 @@ def main():
                    help="sync plan(s) with the '" + LINEUP_TAB + "' sheet tab: plan numbers "
                         "like 02 (several allowed), or 'all'. Edit keys come from the plans "
                         "file; saves IN PLACE. Swaps/renames typed after it are applied on top.")
+    g.add_argument("--set", choices=("main", "alt"), default="main",
+                   help="which lineups + plans: 'main' (default) or 'alt' = the alt raid's own "
+                        "lineups (lineups.html switch) and its own cloned plans (alt-view:/alt-edit: "
+                        "lines of the plans file) — syncing one never touches the other")
+    g.add_argument("--make-alt", action="store_true",
+                   help="one-off: clone every boss's main plan into an alt plan and record its "
+                        "links in the plans file (bosses that already have one are skipped)")
     g.add_argument("--chars-in-notes", action="store_true",
                    help="write notes/texts/assignment markers with the CHARACTER names the players bring "
                         "to that boss (Roster Main/Alt char per the lineup) instead of player names "
@@ -1312,6 +1370,10 @@ def main():
         renames[a] = b
         if swap:
             renames[b] = a
+
+    if args.make_alt:
+        make_alt_plans(args)
+        return
 
     if args.restore is not None or args.list_backups:
         if renames:

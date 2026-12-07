@@ -158,8 +158,8 @@ async function route(request, env, ctx, url) {
   if (path === "/api/es" && method === "GET") return esEndpoint(env, url);
 
   // ---- boss lineups (worker/lineups.js)
-  if (path === "/api/lineups" && method === "GET") return getLineups(env);
-  if (path === "/api/lineups.csv" && method === "GET") return getLineupsCsv(env);
+  if (path === "/api/lineups" && method === "GET") return getLineups(env, url);
+  if (path === "/api/lineups.csv" && method === "GET") return getLineupsCsv(env, url);
   if (path === "/api/lineups" && method === "PUT") return admin(() => putLineups(request, env));
   if (path === "/api/lineups/sync" && method === "POST") return admin(() => raidplan.sync(request, env));
   if (path === "/api/lineups/sync-result" && method === "POST") return auth() || raidplan.syncResult(request, env);

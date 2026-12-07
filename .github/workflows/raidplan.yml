@@ -6,12 +6,17 @@ name: RaidPlan sync (Boss sestavy → raidplan.io)
 # Log běhu se pošle zpět do Workeru (POST /api/lineups/sync-result) a stránka ho zobrazí; zálohy dokumentů
 # před uložením (backup_<code>_rev<N>.json) zůstávají 30 dní jako artefakt běhu (obnova: raidplan.py --restore).
 #
-# Secrets: RAIDPLAN_PLANS (celý obsah tools/raidplan/venomabyss_plans.txt – čísla bossů + view/edit odkazy;
+# Secrets: RAIDPLAN_PLANS (celý obsah tools/raidplan/venomabyss_plans.txt – čísla bossů + view/edit odkazy main plánů
+#          a alt-view/alt-edit odkazy alt plánů;
 #          edit klíče dávají právo plány měnit, proto NEJSOU v repu), ES_API_TOKEN (Worker API_TOKEN).
 
 on:
   workflow_dispatch:
     inputs:
+      set:
+        description: "Sestava: main nebo alt (alt raid má vlastní sestavy i vlastní plány)"
+        type: string
+        default: "main"
       bosses:
         description: "Čísla plánů (02 05) nebo all"
         type: string
@@ -49,6 +54,7 @@ jobs:
         env:
           RAIDPLAN_PLANS: ${{ secrets.RAIDPLAN_PLANS }}
           ES_API_TOKEN: ${{ secrets.ES_API_TOKEN }}
+          SET: ${{ inputs.set }}
           BOSSES: ${{ inputs.bosses }}
           CHANGES: ${{ inputs.changes }}
           DRY_RUN: ${{ inputs.dry_run }}

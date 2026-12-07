@@ -5,7 +5,9 @@
   nabízí každého hráče jednou za každou classu, kterou má v rosteru. Buňky mají barvu classy zvolené postavy; hráč s absencí na datum bosse je červený (nepřijde) /
   oranžový (přijde dýl), „Kupec N“ = boostovaný kupec místo hráče (tmavá buňka se zlatým písmem, bez rosteru/absencí), duplicita v sestavě má červené jméno, hráč mimo roster šedou. Přihlášený admin
   upravuje přímo v tabulce (dropdown hráčů, datum) a ukládá PUT /api/lineups. web/build.mjs (Cloudflare build → dist/) kopíruje do kořene repa.
-  Stejná data čte tools/raidplan/raidplan.py --boss (přes /api/lineups.csv) a bot docházky.
+  Dvě sady sestav: Main a Alt (přepínač nahoře, #alt v adrese) – alt raid má vlastní sloty, data i vlastní RaidPlan plány (klony),
+  takže zkoušení hráčů na altu a jeho synchronizace main sestavu ani main plány nemění. Alt boss, který ještě nebyl uložen, ukazuje main.
+  Stejná data čte tools/raidplan/raidplan.py --boss [--set alt] (přes /api/lineups.csv) a bot docházky.
 -->
 <html lang="cs">
 <head>
@@ -22,6 +24,11 @@
   :root { --wrap: 1700px; }
   .bar { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 0 0 8px; font-size: 13px; color: var(--muted); }
   .bar .sp { flex: 1; }
+  .sets { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+  .sets button { background: transparent; border: 0; color: var(--muted); font: inherit; font-weight: 700; font-size: 13.5px; padding: 6px 18px; cursor: pointer; }
+  .sets button.on { background: var(--accent); color: #07110c; }
+  .sets button.on[data-set=alt] { background: #F6B26B; }
+  #page.alt .lu th .boss { color: #F6B26B; }
   .bar input { background: var(--surface2); color: var(--ink); border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; font: inherit; width: 11rem; }
   .bar label#alldate { color: var(--ink); font-weight: 600; } .bar label#alldate input { padding: 5px 12px; font-size: 13px; width: auto; margin-left: 6px; }
   .bar .btn, .bar .btn-outline { padding: 7px 16px; font-size: 13.5px; }
@@ -97,12 +104,14 @@
 </div>
 
 <div class="bar">
+  <span class="sets" id="sets" title="Main = hlavní raid, Alt = alt raid – každý má vlastní sestavy i vlastní plány na raidplan.io"><button type="button" data-set="main" class="on">Main</button><button type="button" data-set="alt">Alt</button></span>
   <span id="status">Načítám…</span>
   <a href="comps.html" title="nejhranější sestavy top guild podle raider.io (první killy)">Meta sestavy top guild ↗</a>
   <span class="sp"></span>
   <span id="msg"></span>
   <label id="alldate" title="nadřazené datum: nastaví datum všem bossům najednou (datum u bosse jde pak změnit zvlášť, zpět se nepropisuje)" hidden>Datum všech bossů <input type="date" id="alldateInput"></label>
   <span id="adminbox" hidden>
+    <button class="btn-outline" id="copymain" type="button" hidden title="přepíše rozpracovanou alt sestavu všech bossů main sestavou (uloží se až tlačítkem Uložit)">← zkopírovat Main</button>
     <button class="btn-outline" id="edit" type="button">Upravit</button>
     <button class="btn" id="save" type="button" hidden>Uložit</button>
     <button class="btn-outline" id="cancel" type="button" hidden>Zrušit</button>
@@ -112,7 +121,7 @@
 
 <div class="sync" id="sync" hidden>
   <div class="row" id="syncctl" hidden>
-    <b class="t">RaidPlan.io</b>
+    <b class="t" id="synctitle">RaidPlan.io</b>
     <span class="bosses" id="syncbosses" title="které plány synchronizovat"></span>
     <input type="text" id="syncchanges" placeholder="výměny navíc: Akka-Meslock, Miky=Hase" title="A-B vymění místa a přiřazení dvou hráčů, Old=New přejmenuje; víc změn odděl čárkou">
     <label class="chk" title="jen ukáže, co by se změnilo – nic se do plánů neuloží"><input type="checkbox" id="syncdry"> jen náhled</label>
@@ -140,7 +149,7 @@
   var CLASS_COLOR = { "death knight": "#C41E3A", "demon hunter": "#A330C9", druid: "#FF7C0A", evoker: "#33937F", hunter: "#AAD372", mage: "#3FC7EB",
                       monk: "#00FF98", paladin: "#F48CBA", priest: "#FFFFFF", rogue: "#FFF468", shaman: "#0070DD", warlock: "#8788EE", warrior: "#C69B3A" };
   var $ = function (s) { return document.querySelector(s); };
-  var state = { token: window.esAuth ? esAuth.token() : null, roster: [], bosses: [], size: 20, abs: {}, absTime: {}, edit: false, draft: null };
+  var state = { token: window.esAuth ? esAuth.token() : null, set: /^#alt/i.test(location.hash) ? "alt" : "main", sets: { main: [], alt: [] }, updated: {}, roster: [], bosses: [], size: 20, abs: {}, absTime: {}, edit: false, draft: null };
   if (window.esAuth) esAuth.onChange(function (t) { state.token = t; if (!t) { state.edit = false; state.draft = null; } render(); });
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function msg(ok, t) { var m = $("#msg"); m.className = ok ? "ok" : "err"; m.textContent = t || ""; }
@@ -205,12 +214,14 @@
   function load() {
     return Promise.all([
       fetch(API_BASE + "/api/roster", { cache: "no-store" }).then(function (r) { return r.json(); }),
-      fetch(API_BASE + "/api/lineups", { cache: "no-store" }).then(function (r) { return r.json(); })
+      fetch(API_BASE + "/api/lineups", { cache: "no-store" }).then(function (r) { return r.json(); }),
+      fetch(API_BASE + "/api/lineups?set=alt", { cache: "no-store" }).then(function (r) { return r.json(); })
     ]).then(function (res) {
-      if (!res[0].ok || !res[1].ok) throw new Error(res[0].error || res[1].error || "chyba");
-      state.roster = res[0].players || []; state.bosses = res[1].bosses || []; state.size = res[1].size || 20;
-      $("#status").textContent = res[1].updated ? "upraveno " + new Date(res[1].updated).toLocaleString("cs-CZ") : "";
-      var dates = state.bosses.map(function (b) { return b.date; }).filter(Boolean).sort();
+      if (!res[0].ok || !res[1].ok || !res[2].ok) throw new Error(res[0].error || res[1].error || res[2].error || "chyba");
+      state.roster = res[0].players || []; state.size = res[1].size || 20;
+      state.sets = { main: res[1].bosses || [], alt: res[2].bosses || [] }; state.updated = { main: res[1].updated, alt: res[2].updated };
+      state.bosses = state.sets[state.set];
+      var dates = state.sets.main.concat(state.sets.alt).map(function (b) { return b.date; }).filter(Boolean).sort();
       if (!dates.length) { state.abs = {}; render(); return; }
       return fetch(API_BASE + "/api/absence?from=" + dates[0] + "&to=" + dates[dates.length - 1], { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (a) {
         state.abs = {}; state.absTime = {}; (a.marks || []).forEach(function (m) { state.abs[nk(m.player) + "|" + m.date] = m.type; if (m.time) state.absTime[nk(m.player) + "|" + m.date] = m.time; }); render();
@@ -221,7 +232,12 @@
   // bodyOnly = jen řádky (změna data v hlavičce nesmí překreslit <input type=date>, jinak se při psaní ztratí fokus)
   function render(bodyOnly) {
     var list = state.edit ? state.draft : state.bosses;
-    $("#page").classList.toggle("edit", state.edit);
+    $("#page").classList.toggle("edit", state.edit); $("#page").classList.toggle("alt", state.set === "alt");
+    $("#sets").querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", b.dataset.set === state.set); });
+    $("#copymain").hidden = !(state.edit && state.set === "alt");
+    var upd = state.updated[state.set], inh = state.set === "alt" && state.bosses.filter(function (b) { return b.inherited; }).length;
+    $("#status").textContent = (upd ? "upraveno " + new Date(upd).toLocaleString("cs-CZ") : "") +
+      (inh ? (upd ? " · " : "") + (inh === state.bosses.length ? "alt sestava zatím nebyla uložena – ukazuje se main" : inh + " bossů zatím přebírá main sestavu") : "");
     var head = "<tr><th></th>" + list.map(function (b, bi) {
       var n = b.slots.filter(Boolean).length, nb = b.slots.filter(isBuyer).length;
       return "<th><span class=\"boss\">" + esc(b.no + " " + b.name) + "</span><span class=\"links\"><a href=\"" + esc(b.planView) + "\" target=\"_blank\" rel=\"noopener\">Plán ↗</a><a href=\"" + esc(b.guideUrl.replace(/^https?:\/\/[^/]+\/raid/, "raid.html")) + "\">Taktika ↗</a></span>" +
@@ -263,7 +279,7 @@
     $("#alldate").hidden = !state.edit;
     if (state.edit && !bodyOnly) { var ds = list.map(function (b) { return b.date; }); $("#alldateInput").value = ds.length && ds.every(function (d) { return d === ds[0]; }) ? ds[0] || "" : ""; }
     $("#edit").hidden = state.edit; $("#save").hidden = !state.edit; $("#cancel").hidden = !state.edit;
-    $("#hint").textContent = state.edit ? "Vyber hráče v každém slotu (dropdown; hráč s více classami je v seznamu jednou za každou – „Glasolo (Paladin)“ = hraje alta; když má hráč na výběr víc speců – třeba healer priest nebo dvě postavy stejné classy – vyber v druhém dropdownu spec na tohoto bosse, červený rámeček = spec ještě nevybraný; podle něj se řadí do Timeline a kreslí ikona v RaidPlanu), nastav datum raidu u bosse (nebo „Datum všech bossů“ nahoře najednou – jednotlivé datum jde pak ještě upravit), nebo zkopíruj sestavu předchozího bosse. Boost: místo hráče vyber nahoře v seznamu „Kupec N“ (kolik kupců, tolik slotů) – synchronizace pak v RaidPlanu přepíše marker i assignmenty nahrazeného hráče na kupce. Nic se neuloží, dokud nedáš Uložit. Po uložení dej „Synchronizovat plány“, aby se změny propsaly do RaidPlan.io."
+    $("#hint").textContent = state.edit ? "Vyber hráče v každém slotu (dropdown; hráč s více classami je v seznamu jednou za každou – „Glasolo (Paladin)“ = hraje alta; když má hráč na výběr víc speců – třeba healer priest nebo dvě postavy stejné classy – vyber v druhém dropdownu spec na tohoto bosse, červený rámeček = spec ještě nevybraný; podle něj se řadí do Timeline a kreslí ikona v RaidPlanu), nastav datum raidu u bosse (nebo „Datum všech bossů“ nahoře najednou – jednotlivé datum jde pak ještě upravit), nebo zkopíruj sestavu předchozího bosse. Boost: místo hráče vyber nahoře v seznamu „Kupec N“ (kolik kupců, tolik slotů) – synchronizace pak v RaidPlanu přepíše marker i assignmenty nahrazeného hráče na kupce. Nic se neuloží, dokud nedáš Uložit. Po uložení dej „Synchronizovat plány“, aby se změny propsaly do RaidPlan.io." + (state.set === "alt" ? " Upravuješ ALT sestavu – main sestavy ani main plány se nemění." : "")
       : "Sestavy čte tools/raidplan/raidplan.py --boss (přejmenování markerů v RaidPlan.io) a bot docházky na Discordu. Datum bosse určuje, čí omluvenky se v jeho sloupci ukážou.";
   }
   // jeden plochý seznam podle abecedy (roster i lavička dohromady); hráč s postavami více class je tam jednou za každou classu
@@ -310,12 +326,25 @@
     var btn = ev.target.closest("button[data-act=copyprev]"); if (!btn || !state.edit) return;
     var bi = +btn.dataset.b; state.draft[bi].slots = state.draft[bi - 1].slots.slice(); render();
   });
+  // Main / Alt: jiná sada sestav (a jiné plány na raidplan.io); přepnutí jen mimo úpravy
+  $("#sets").addEventListener("click", function (ev) {
+    var b = ev.target.closest("button[data-set]"); if (!b || b.dataset.set === state.set) return;
+    if (state.edit) { msg(false, "Nejdřív ulož (nebo zruš) rozpracované úpravy."); return; }
+    state.set = b.dataset.set; state.bosses = state.sets[state.set] || []; msg(true, "");
+    history.replaceState(null, "", state.set === "alt" ? "#alt" : location.pathname + location.search);
+    render(); renderSync();
+  });
+  $("#copymain").addEventListener("click", function () {
+    if (!state.edit || state.set !== "alt") return;
+    state.draft.forEach(function (b, i) { var m = state.sets.main[i]; if (m) { b.slots = m.slots.slice(); b.date = m.date; } });
+    render();
+  });
   $("#edit").addEventListener("click", function () { state.draft = JSON.parse(JSON.stringify(state.bosses)); state.edit = true; msg(true, ""); render(); });
   $("#cancel").addEventListener("click", function () { state.edit = false; state.draft = null; render(); });
   $("#save").addEventListener("click", function () {
     $("#save").disabled = true; msg(true, "Ukládám…");
     fetch(API_BASE + "/api/lineups", { method: "PUT", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + state.token },
-      body: JSON.stringify({ bosses: state.draft.map(function (b) { return { no: b.no, date: b.date, slots: b.slots }; }) }) })
+      body: JSON.stringify({ set: state.set, bosses: state.draft.map(function (b) { return { no: b.no, date: b.date, slots: b.slots }; }) }) })
       .then(function (r) { return r.json().then(function (d) { d._status = r.status; return d; }); }).then(function (d) {
         if (d._status === 401) { esAuth.logout(); throw new Error("Přihlášení vypršelo – přihlas se znovu."); }
         if (!d.ok) throw new Error(d.error || "uložení selhalo");
@@ -355,11 +384,14 @@
     $("#syncctl").hidden = !state.token;
     if (state.token) syncBosses();
     $("#syncbtn").disabled = !!(s && s.running);
+    $("#synctitle").textContent = "RaidPlan.io · " + (state.set === "alt" ? "ALT plány" : "main plány");
+    $("#syncbtn").textContent = state.set === "alt" ? "Synchronizovat ALT plány" : "Synchronizovat plány";
+    var setTag = function (x) { return x && x.set === "alt" ? " <b>ALT</b>" : " main"; };
     var html = "";
-    if (s && s.running) html = "<b>⏳ Synchronizace běží</b> (spuštěno " + esc(new Date(d.at).toLocaleTimeString("cs-CZ")) + (d.dryRun ? ", jen náhled" : "") + ", plány " + esc(d.bosses.join(" ")) + (d.changes ? ", změny: " + esc(d.changes) : "") + ") – výsledek se objeví sám…";
+    if (s && s.running) html = "<b>⏳ Synchronizace běží</b> (spuštěno " + esc(new Date(d.at).toLocaleTimeString("cs-CZ")) + (d.dryRun ? ", jen náhled" : "") + "," + setTag(d) + " plány " + esc(d.bosses.join(" ")) + (d.changes ? ", změny: " + esc(d.changes) : "") + ") – výsledek se objeví sám…";
     else if (r) {
       html = "Poslední " + (r.dryRun ? "náhled" : "synchronizace") + " " + esc(new Date(r.finishedAt).toLocaleString("cs-CZ")) + ': <b class="' + (r.ok ? "good" : "bad") + '">' + (r.ok ? "✔ OK" : "⚠ selhala (kód " + r.exitCode + ")") + "</b>" +
-        " · plány " + esc(r.bosses.join(" ")) + (r.changes.length ? " · změny: " + esc(r.changes.join(", ")) : "") + (/PLACE MANUALLY|REMOVE MANUALLY/.test(r.log) ? ' · <b class="bad">něco je třeba doplnit ručně (viz log)</b>' : "") +
+        " ·" + setTag(r) + " plány " + esc(r.bosses.join(" ")) + (r.changes.length ? " · změny: " + esc(r.changes.join(", ")) : "") + (/PLACE MANUALLY|REMOVE MANUALLY/.test(r.log) ? ' · <b class="bad">něco je třeba doplnit ručně (viz log)</b>' : "") +
         (r.runUrl ? ' · <a href="' + esc(r.runUrl) + '" target="_blank" rel="noopener">běh ↗</a>' : "") + " · <details><summary>log</summary><pre>" + fmtLog(r.log || "(prázdný log)") + "</pre></details>";
     } else if (state.token) html = "Zatím žádná synchronizace. Tlačítko přejmenuje hráče v plánech na raidplan.io podle sestav (kdo vypadl → kdo přibyl, páruje se podle role), srovná ikony a barvy podle rosteru a přejmenuje hráče i v poznámkách, textech a assignmentech (všude jména HRÁČŮ; jména postav nebo překlepy tam opraví na jméno hráče). Na jména postav (Main/Alt char z rosteru podle classy v sestavě, např. Gina → Ejakulátorka) je převádí až NSRT export v Timeline.";
     $("#synclast").innerHTML = html;
@@ -374,7 +406,7 @@
   }
   $("#syncbtn").addEventListener("click", function () {
     var picked = Array.prototype.map.call($("#syncbosses").querySelectorAll("input:checked"), function (i) { return i.value; });
-    var body = { bosses: picked.indexOf("all") >= 0 || !picked.length ? "all" : picked, changes: $("#syncchanges").value.trim(), dryRun: $("#syncdry").checked, reason: "lineups page" };
+    var body = { set: state.set, bosses: picked.indexOf("all") >= 0 || !picked.length ? "all" : picked, changes: $("#syncchanges").value.trim(), dryRun: $("#syncdry").checked, reason: "lineups page" };
     if (state.edit) { syncMsg(false, "Nejdřív ulož (nebo zruš) rozpracované úpravy sestav."); return; }
     $("#syncbtn").disabled = true; syncMsg(true, "Spouštím…");
     fetch(API_BASE + "/api/lineups/sync", { method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + state.token }, body: JSON.stringify(body) })

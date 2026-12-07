@@ -234,6 +234,7 @@
 
 <div class="bar">
   <label>Boss <select id="boss"></select></label>
+  <label title="ze které sestavy (lineups.html) se berou hráči u speců a ze kterého RaidPlan plánu poznámka do NSRT exportu">Sestava <select id="lset"><option value="main">Main</option><option value="alt">Alt</option></select></label>
   <span id="status">Načítám…</span>
   <a id="lorrgs" href="#" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none">lorrgs ↗</a>
   <span class="sp"></span>
@@ -577,8 +578,16 @@
   }
   // roster + lineups once; state.roster (spec slug → [{label, char}]) is rebuilt per boss in buildRoster()
   var rosterRaw = { players: [], lineups: [] };
+  // Main / Alt lineup set (the alt raid has its own lineups and its own RaidPlan plans); remembered per browser
+  var lineupSet = "main"; try { if (localStorage.getItem("tlLineupSet") === "alt") lineupSet = "alt"; } catch (e) {}
+  $("lset").value = lineupSet;
+  $("lset").addEventListener("change", function () {
+    lineupSet = $("lset").value === "alt" ? "alt" : "main"; try { localStorage.setItem("tlLineupSet", lineupSet); } catch (e) {}
+    rpNote = { boss: null, p: null, data: null, chars: null };
+    loadRoster().then(function () { buildRoster(); render(); });
+  });
   function loadRoster() {
-    return Promise.all([apiJson("/api/roster", { cache: "no-store" }), apiJson("/api/lineups", { cache: "no-store" }).catch(function () { return {}; })]).then(function (r) {
+    return Promise.all([apiJson("/api/roster", { cache: "no-store" }), apiJson("/api/lineups" + (lineupSet === "alt" ? "?set=alt" : ""), { cache: "no-store" }).catch(function () { return {}; })]).then(function (r) {
       rosterRaw = { players: (r[0] && r[0].players) || [], lineups: (r[1] && r[1].bosses) || [] };
     }).catch(function () { rosterRaw = { players: [], lineups: [] }; });
   }
@@ -643,7 +652,7 @@
     function add(slug, p, c) { if (!SPEC[slug]) return; (m[slug] = m[slug] || []).push({ label: c.main ? p.name : p.name + " (" + c.name + ")", char: c.name }); }
     if (slots.length) {
       slots.forEach(function (s) { var r = resolveSlot(s); if (r) add(specSlug(r.c.class, r.spec || r.c.spec), r.p, r.c); });
-      state.rosterFrom = "sestava " + no + " (" + slots.length + " hráčů)";
+      state.rosterFrom = (lineupSet === "alt" ? "ALT " : "") + "sestava " + no + " (" + slots.length + " hráčů)";
     } else {
       rosterRaw.players.forEach(function (p) { (p.characters || []).forEach(function (c) { add(specSlug(c.class, c.spec), p, c); }); });
       state.rosterFrom = "celý roster (boss nemá sestavu)";
@@ -1158,7 +1167,7 @@
   // is what gets exported. rpNote.chars = the note with player names rewritten to this boss's characters (noteNameMap).
   var rpNote = { boss: null, p: null, data: null, chars: null };
   function fetchRaidplanNote() {
-    rpNote = { boss: state.boss, data: null, chars: null, p: apiJson("/api/timeline/raidplan?boss=" + lineupNo() + "&fresh=1", { cache: "no-store" }).then(function (d) {
+    rpNote = { boss: state.boss, data: null, chars: null, p: apiJson("/api/timeline/raidplan?boss=" + lineupNo() + (lineupSet === "alt" ? "&set=alt" : "") + "&fresh=1", { cache: "no-store" }).then(function (d) {
       if (!d || !d.ok) throw new Error((d && d.error) || "RaidPlan nedostupný");
       rpNote.data = d; rpNote.chars = toCharNames(d.text || "", state.nameMap || noteNameMap()); return d;
     }) };

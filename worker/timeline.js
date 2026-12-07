@@ -14,7 +14,7 @@
 //                                     for the NSRT export (raidplan.io sends no CORS header). 60 s memo + Cloudflare cache.
 
 import { json, nowIso, CORS } from "./lib.js";
-import { loadLineups } from "./lineups.js";
+import { loadLineups, lineupSet } from "./lineups.js";
 
 const LORRGS = "https://api2.lorrgs.io";
 const LORRGS_PATHS = [/^\/api\/spec_ranking\/[a-z0-9-]+\/[a-z0-9-]+$/, /^\/api\/specs\/[a-z0-9-]+\/spells$/, /^\/api\/bosses\/[a-z0-9-]+\/spells$/];
@@ -96,7 +96,7 @@ const RP_HEADERS = { "user-agent": "eternal-shadows timeline (+https://eternal-s
 /** Note of the boss's RaidPlan.io plan: { ok, boss, code, name, revision, savedAt, header, steps: [{ step, note }], footer, singleNote, text } */
 export async function raidplanNote(env, url) {
   const boss = (url.searchParams.get("boss") || "").trim().padStart(2, "0");
-  const lineup = (await loadLineups(env)).find((b) => b.no === boss);
+  const lineup = (await loadLineups(env, lineupSet(url.searchParams.get("set")))).find((b) => b.no === boss);   // &set=alt = the alt raid's plan
   if (!lineup) return json({ ok: false, error: "unknown boss" }, 400);
   const m = /raidplan\.io\/plan\/([a-z0-9]+)/.exec(lineup.planView || "");
   if (!m) return json({ ok: false, error: "boss has no RaidPlan link" }, 404);
