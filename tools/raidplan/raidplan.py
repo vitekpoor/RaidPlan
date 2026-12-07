@@ -175,6 +175,41 @@ UNAMBIGUOUS_DPS = {("monk", "dps"), ("paladin", "dps"), ("priest", "dps"),
                    ("shaman", "melee"), ("hunter", "melee")}
 ASSET_RE = re.compile(r"game/wow/class/([a-z]+)(?:_([a-z]+))?\.png")
 
+# Where a spec stands in the raid — the lineup sync replaces a dropped player
+# with a new one of the same position first (melee for melee, ranged for
+# ranged ...), so the plan's positions and assignments change as little as
+# possible. Every spec not listed here is a ranged DPS.
+TANK_SPECS = {"blood", "vengeance", "guardian", "brewmaster", "protection"}
+HEAL_SPECS = {"restoration", "preservation", "mistweaver", "holy", "discipline"}
+MELEE_SPECS = {("deathknight", "frost"), ("deathknight", "unholy"), ("demonhunter", "havoc"),
+               ("druid", "feral"), ("hunter", "survival"), ("monk", "windwalker"),
+               ("paladin", "retribution"), ("rogue", "assassination"), ("rogue", "outlaw"),
+               ("rogue", "subtlety"), ("shaman", "enhancement"), ("warrior", "arms"),
+               ("warrior", "fury")}
+
+
+def position_of(cls, role="", spec=""):
+    """'tank' / 'heal' / 'melee' / 'ranged' for a character ('' = unknown).
+    A known spec decides; otherwise the role, with a plain 'dps' resolved
+    through the class's default DPS spec (SPEC_BY_ROLE)."""
+    spec = SPEC_ALIASES.get(norm(spec), norm(spec))
+    if spec not in KNOWN_SPECS.get(cls, ()):
+        r = norm(role)
+        rk = ("heal" if "heal" in r else "tank" if r == "tank"
+              else "ranged" if "range" in r or r in ("rdps", "caster")
+              else "melee" if "melee" in r or r == "mdps"
+              else "dps" if r in ("dps", "dd", "damage") else "")
+        if rk != "dps":
+            return rk
+        spec = SPEC_BY_ROLE.get(cls, {}).get("dps", "")
+        if not spec:
+            return ""
+    if spec in TANK_SPECS and not (cls == "paladin" and norm(role) == "heal"):
+        return "tank"
+    if spec in HEAL_SPECS:
+        return "heal"
+    return "melee" if (cls, spec) in MELEE_SPECS else "ranged"
+
 ASSUMED_TANK_ROLES = set()
 ASSUMED_DPS_SPECS = {}   # player -> "warrior_arms" where the DPS spec was guessed
 
@@ -672,6 +707,7 @@ def lineup_renames(doc, lineup, roster, extra_renames):
     lineup_norm = {norm(p) for p in known} | set(buyers)
 
     plan_display = {}  # norm(roster name) -> marker text as spelled in the plan
+    plan_icon = {}     # norm(roster name) -> (class, spec) the plan draws them with
     for node in doc["nodes"]:
         if node["type"] == "marker":
             txt = (node["attr"].get("text") or "").strip()
@@ -681,6 +717,9 @@ def lineup_renames(doc, lineup, roster, extra_renames):
             hit = roster_lookup(roster, txt) if txt else None
             if hit:
                 plan_display.setdefault(norm(hit[0]), txt)
+                m = ASSET_RE.match(node["attr"].get("asset") or "")
+                if m and m.group(2):
+                    plan_icon.setdefault(norm(hit[0]), (m.group(1), m.group(2)))
 
     extra_norm = {norm(o) for o in extra_renames}
     removed = [n for n in plan_display
@@ -691,26 +730,51 @@ def lineup_renames(doc, lineup, roster, extra_renames):
 
     renames = dict(extra_renames)
     used, pair = set(), {}
-    role_of = lambda n: ("buyer" if is_buyer(n)
-                         else roster[n][2] if n in roster else "")
     name_of = lambda n: buyers[n] if n in buyers else roster[n][0]
-    # pass 1: raider -> raider of the same role (for EVERY dropped player
-    # before anyone settles for less); pass 2: whoever is still free
+
+    def char_of(n, in_plan):
+        """(class, position) — a dropped player as the PLAN draws them (they
+        may have been there on an alt), a new one as the lineup brings them."""
+        if is_buyer(n):
+            return "", "buyer"
+        cls, role, spec = roster[n][1:4] if n in roster else ("", "", "")
+        if in_plan and n in plan_icon:
+            icls, ispec = plan_icon[n]
+            # same class: the plan's spec icon only wins when the roster names none
+            if icls != cls or not spec:
+                return icls, position_of(icls, "" if icls != cls else role, ispec)
+        return cls, position_of(cls, role, spec)
+
+    old = {n: char_of(n, True) for n in removed}
+    new = {a: char_of(a, False) for a in added}
+    broad = lambda pos: "dps" if pos in ("melee", "ranged") else pos
+    # Least change first, each tier tried for EVERY dropped player before
+    # anyone settles for less: same class in the same position (icon stays),
+    # same position (melee for melee, ranged for ranged, tank, heal), same
+    # role (any DPS for a DPS), then whoever is free — buyers come last.
+    tiers = [
+        lambda o, n: o[1] and o == n,
+        lambda o, n: o[1] and o[1] == n[1],
+        lambda o, n: o[1] and broad(o[1]) == broad(n[1]),
+        lambda o, n: True,
+    ]
+    for ti, fits in enumerate(tiers):
+        for rn in removed:
+            if rn in pair:
+                continue
+            cand = next((a for a in added if a not in used
+                         and (ti == len(tiers) - 1 or
+                              ("buyer" not in (old[rn][1], new[a][1]) and fits(old[rn], new[a])))), None)
+            if cand is not None:
+                used.add(cand); pair[rn] = cand
     for rn in removed:
-        cand = next((a for a in added if a not in used and a not in buyers
-                     and not is_buyer(rn) and role_of(a) == role_of(rn)), None)
-        if cand is not None:
-            used.add(cand); pair[rn] = cand
-    for rn in removed:
-        if rn in pair:
+        if rn not in pair:
             continue
-        cand = next((a for a in added if a not in used), None)
-        if cand is not None:
-            used.add(cand); pair[rn] = cand
-    for rn, cand in pair.items():
+        cand = pair[rn]
         renames[plan_display[rn]] = name_of(cand)
-        print(f"  swap: {plan_display[rn]} ({role_of(rn) or '?'}) -> "
-              f"{name_of(cand)} ({role_of(cand) or '?'})")
+        note = "" if old[rn][1] == new[cand][1] or "buyer" in (old[rn][1], new[cand][1]) else "  <- different position"
+        print(f"  swap: {plan_display[rn]} ({old[rn][1] or '?'}) -> "
+              f"{name_of(cand)} ({new[cand][1] or '?'}){note}")
     to_remove = [plan_display[n] for n in removed if plan_display[n] not in renames]
     to_add = [name_of(a) for a in added if a not in used]
     return renames, (to_add, to_remove)
