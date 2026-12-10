@@ -768,6 +768,21 @@ def lineup_renames(doc, lineup, roster, extra_renames):
                 if m and m.group(2):
                     plan_icon.setdefault(norm(hit[0]), (m.group(1), m.group(2)))
 
+    # Players the plan only NAMES IN ITS NOTES (plan 01: no player markers,
+    # the note lists the soak groups) count as "in the plan" too, so a lineup
+    # change replaces them there. Capitalised mentions of a roster player or
+    # of one of their characters only.
+    has_markers = bool(plan_display)
+    note_only = set()
+    note_keys = set(roster) | {c for c, owner in CHAR_ALIASES.items() if owner in roster}
+    for text in ([doc.get("header_notes_raw"), doc.get("footer_notes_raw")]
+                 + list(doc.get("step_notes_raw") or [])):
+        for key in text_mentions(text, note_keys):
+            owner = key if key in roster else CHAR_ALIASES[key]
+            if owner not in plan_display:
+                plan_display[owner] = roster[owner][0]
+                note_only.add(owner)
+
     extra_norm = {norm(o) for o in extra_renames}
     removed = [n for n in plan_display
                if n not in lineup_norm and n not in extra_norm]
@@ -820,10 +835,15 @@ def lineup_renames(doc, lineup, roster, extra_renames):
         cand = pair[rn]
         renames[plan_display[rn]] = name_of(cand)
         note = "" if old[rn][1] == new[cand][1] or "buyer" in (old[rn][1], new[cand][1]) else "  <- different position"
-        print(f"  swap: {plan_display[rn]} ({old[rn][1] or '?'}) -> "
+        print(f"  swap{' (named in the note only)' if rn in note_only else ''}: "
+              f"{plan_display[rn]} ({old[rn][1] or '?'}) -> "
               f"{name_of(cand)} ({new[cand][1] or '?'}){note}")
     to_remove = [plan_display[n] for n in removed if plan_display[n] not in renames]
     to_add = [name_of(a) for a in added if a not in used]
+    if not has_markers:
+        # nothing to place: the plan draws no players, only its note names some
+        print("  plan has no player markers — only the names in its notes are synced")
+        to_add = []
     return renames, (to_add, to_remove)
 
 
@@ -1082,6 +1102,25 @@ def restore_mode(args):
     headers = {"Cookie": args.cookie} if args.cookie else None
     save_plan(code, key, backup, args.name or plan["name"], headers)
     print(f"Done. Plan restored to revision {file_rev}:  https://raidplan.io/plan/{code}")
+
+
+def text_mentions(text, keys):
+    """norm(key) of every name from `keys` (normalised names) that `text`
+    mentions as a whole, capitalised word — same matching as
+    replace_in_text(cap=True)."""
+    if not text or not keys:
+        return []
+    shadow = "".join(c for c in unicodedata.normalize("NFKD", text)
+                     if not unicodedata.combining(c))
+    alts = "|".join(re.escape(o) for o in sorted(keys, key=len, reverse=True))
+    pattern = re.compile(rf"(?:(?<!\w)|(?<=\|c[0-9a-fA-F]{{8}}))({alts})(?!\w)",
+                         re.IGNORECASE)
+    out = []
+    for m in pattern.finditer(shadow):
+        k = norm(m.group(1))
+        if not m.group(1)[:1].islower() and k in keys and k not in out:
+            out.append(k)
+    return out
 
 
 def replace_in_text(text, mapping, hits=None, cap=False):
