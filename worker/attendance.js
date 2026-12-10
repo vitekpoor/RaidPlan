@@ -6,11 +6,12 @@
 //                                    extra = players with records but not in the roster (= archive on attendance.html, hidden by default;
 //                                    records are never deleted when a player leaves the roster – rejoining under the same name continues them)
 //                                    state = ano | ne | omluvenka (absent + absence X that day) | pozdě (absent + "přijdu pozdě")
+//                                            | dýl bez omluvenky (came late without reporting it – manual only, stored as present = 2)
 //   GET  /api/attendance.csv         the old sheet layout ("Hráč", "16.9.2026 (19:13)", … / ano, ne, omluvenka, pozdě)
 //   DELETE /api/attendance?date=     (admin)
-//   PATCH  /api/attendance           (admin) { changes: [{ date, player, state: ano | ne | omluvenka | pozdě | "" }] } – cell edits from
+//   PATCH  /api/attendance           (admin) { changes: [{ date, player, state: ano | ne | omluvenka | pozdě | dýl bez omluvenky | "" }] } – cell edits from
 //                                    attendance.html: upserts the attendance row ("" deletes it); omluvenka / pozdě also upsert the
-//                                    player's absence for that day (source admin), ne deletes it, ano leaves absences alone.
+//                                    player's absence for that day (source admin), ne and dýl bez omluvenky delete it, ano leaves absences alone.
 //   GET  /api/es?p=esroster[&raw=1]  roster text for the addon's /esa import (ESROSTER;version + Hráč;char;class;role[;alt;class;role…] – all characters, main first);
 //        /api/es?p=attendance        → the attendance page (the addon prints both URLs; set /esa url https://…/api/es in game)
 
@@ -19,6 +20,7 @@ import { loadRoster, flatRoster } from "./roster.js";
 
 const HEADER = "ESA1";
 const STATE_LABEL = { absent: "omluvenka", late: "pozdě" };
+const LATE_UNEXCUSED = "dýl bez omluvenky";   // attendance.present = 2 (set by hand on attendance.html, the addon only writes 0 / 1)
 
 /** Port of parseAttendanceRecord_ – "ESA1;date;time;Name=1:Char;Name=0;…;?=Unknown" (";" or "|" separated). */
 export function parseRecord(text) {
@@ -92,7 +94,7 @@ async function matrix(env, url) {
   const absMap = new Map(abs.map((a) => [`${a.player_key}|${a.date}`, a.type]));
   const marks = {};
   for (const r of rows) {
-    let state = r.present ? "ano" : "ne";
+    let state = r.present === 2 ? LATE_UNEXCUSED : r.present ? "ano" : "ne";
     if (!r.present) { const t = absMap.get(`${r.player_key}|${r.date}`); if (t) state = STATE_LABEL[t] || state; }
     (marks[r.date] = marks[r.date] || {})[r.player] = { state, char: r.character };
   }
@@ -116,7 +118,7 @@ export async function getAttendanceCsv(env, url) {
   return new Response(lines.join("\r\n") + "\r\n", { headers: { "content-type": "text/csv; charset=utf-8", "cache-control": "no-store", ...CORS } });
 }
 
-const PATCH_STATES = { ano: [1, null], ne: [0, "delete"], omluvenka: [0, "absent"], "pozdě": [0, "late"] };
+const PATCH_STATES = { ano: [1, null], ne: [0, "delete"], omluvenka: [0, "absent"], "pozdě": [0, "late"], [LATE_UNEXCUSED]: [2, "delete"] };
 
 export async function patchAttendance(request, env) {
   let body;
