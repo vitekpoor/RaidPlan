@@ -28,7 +28,8 @@ export async function lorrgsProxy(env, url) {
   if (!LORRGS_PATHS.some((re) => re.test(path))) return json({ ok: false, error: "path not allowed" }, 400);
   const q = new URLSearchParams();
   for (const k of ["difficulty", "metric"]) { const v = qs.get(k); if (v && /^[a-z]+$/.test(v)) q.set(k, v); }
-  const target = LORRGS + path + (q.toString() ? "?" + q.toString() : "");
+  // lorrgs moved every data route under a game version (2026-12): /api/spec_ranking/… → /api/retail/spec_ranking/…
+  const target = LORRGS + path.replace(/^\/api\//, "/api/retail/") + (q.toString() ? "?" + q.toString() : "");
   const hit = lorrgsMemo.get(target);
   const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=600", ...CORS };
   if (hit && Date.now() - hit.at < LORRGS_TTL) return new Response(hit.text, { headers: { ...headers, "x-memo": "hit" } });
