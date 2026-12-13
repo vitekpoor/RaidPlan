@@ -17,6 +17,10 @@ on:
         description: "Sestava: main nebo alt (alt raid má vlastní sestavy i vlastní plány)"
         type: string
         default: "main"
+      raid:
+        description: "Raid: va (Venomous Abyss) nebo mf (Midnight Falls)"
+        type: string
+        default: "va"
       bosses:
         description: "Čísla plánů (02 05) nebo all"
         type: string
@@ -55,6 +59,7 @@ jobs:
           RAIDPLAN_PLANS: ${{ secrets.RAIDPLAN_PLANS }}
           ES_API_TOKEN: ${{ secrets.ES_API_TOKEN }}
           SET: ${{ inputs.set }}
+          RAID: ${{ inputs.raid }}
           BOSSES: ${{ inputs.bosses }}
           CHANGES: ${{ inputs.changes }}
           DRY_RUN: ${{ inputs.dry_run }}

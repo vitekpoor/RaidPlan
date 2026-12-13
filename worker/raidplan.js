@@ -1,6 +1,6 @@
 // RaidPlan.io sync of the boss lineups – runs tools/raidplan/raidplan.py --boss in GitHub Actions (raidplan.yml).
 //
-//   POST /api/lineups/sync         (admin) { set: "main" | "alt", bosses: "all" | ["02","05"], changes: "Akka-Meslock, Miky=Hase", dryRun, reason }
+//   POST /api/lineups/sync         (admin) { set: "main" | "alt", raid: "va" | "mf", bosses: "all" | ["02","05"], changes: "Akka-Meslock, Miky=Hase", dryRun, reason }
 //                                  set = which lineups AND which plans (the alt raid has its own clones) – raidplan.py --set
 //                                  → workflow_dispatch; deduped while a run is in progress (2 min without a result)
 //   POST /api/lineups/sync-result  (auth, from the runner) { ok, exitCode, log, bosses, changes, dryRun, startedAt, finishedAt, runUrl }
@@ -8,7 +8,7 @@
 // State lives in the `meta` table (keys raidplan_sync_dispatch / raidplan_sync_result).
 
 import { json, nowIso } from "./lib.js";
-import { BOSSES, lineupSet } from "./lineups.js";
+import { lineupSet, lineupRaid } from "./lineups.js";
 
 const WORKFLOW = "raidplan.yml";
 const GITHUB_REPO_DEFAULT = "vitekpoor/RaidPlan";
@@ -42,7 +42,8 @@ export async function sync(request, env) {
   let body = {};
   try { body = await request.json(); } catch (e) { /* empty */ }
   if (!env.GITHUB_TOKEN) return json({ ok: false, error: "runner není napojený (Worker secret GITHUB_TOKEN)" }, 503);
-  const known = new Set(BOSSES.map((b) => b[0]));
+  const raid = lineupRaid(body.raid);
+  const known = new Set(raid.bosses.map((b) => b[0]));
   let bosses = body.bosses;
   if (!bosses || bosses === "all") bosses = ["all"];
   if (!Array.isArray(bosses)) bosses = String(bosses).split(/[\s,;]+/).filter(Boolean);
@@ -63,10 +64,10 @@ export async function sync(request, env) {
   const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${WORKFLOW}/dispatches`, {
     method: "POST",
     headers: { authorization: `Bearer ${env.GITHUB_TOKEN}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "content-type": "application/json", "user-agent": "eternal-shadows-worker" },
-    body: JSON.stringify({ ref: "main", inputs: { set, bosses: bosses.join(" "), changes, dry_run: dryRun ? "true" : "false", reason: String(body.reason || "lineups page").slice(0, 80) } }),
+    body: JSON.stringify({ ref: "main", inputs: { set, raid: raid.id, bosses: bosses.join(" "), changes, dry_run: dryRun ? "true" : "false", reason: String(body.reason || "lineups page").slice(0, 80) } }),
   });
   if (r.status !== 204) return json({ ok: false, error: `GitHub API HTTP ${r.status}: ${(await r.text()).slice(0, 200)}` }, 502);
-  const rec = { at: nowIso(), set, bosses, changes, dryRun };
+  const rec = { at: nowIso(), set, raid: raid.id, bosses, changes, dryRun };
   await metaSet(env, "raidplan_sync_dispatch", rec);
   return json({ ok: true, dispatched: true, dispatch: rec, message: dryRun ? "náhled spuštěn v GitHub Actions – výsledek za ~1 minutu" : "synchronizace spuštěna v GitHub Actions – výsledek za ~1 minutu" });
 }
@@ -79,7 +80,7 @@ export async function syncResult(request, env) {
     log: String(b.log || "").slice(0, MAX_LOG),
     bosses: Array.isArray(b.bosses) ? b.bosses.map(String).slice(0, 20) : [],
     changes: Array.isArray(b.changes) ? b.changes.map(String).slice(0, 50) : [],
-    set: lineupSet(b.set), dryRun: !!b.dryRun, reason: String(b.reason || "").slice(0, 80),
+    set: lineupSet(b.set), raid: lineupRaid(b.raid).id, dryRun: !!b.dryRun, reason: String(b.reason || "").slice(0, 80),
     startedAt: b.startedAt || null, finishedAt: b.finishedAt || nowIso(), runUrl: String(b.runUrl || "").slice(0, 300),
   };
   await metaSet(env, "raidplan_sync_result", rec);

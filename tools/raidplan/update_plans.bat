@@ -13,6 +13,8 @@ rem   update_plans.bat 02 Miky=Hase       -> sync + explicit rename
 rem   update_plans.bat 02 --dry-run       -> preview without saving
 rem   update_plans.bat 02 --set alt       -> the ALT raid: its own lineups + its own plans
 rem                                          (alt-view:/alt-edit: lines; main is untouched)
+rem   update_plans.bat 02 --raid mf       -> another RAID (Midnight Falls: 01 Belo'ren, 02 L'ura);
+rem                                          combine with --set alt for its alt plan
 rem   update_plans.bat --help             -> full help of raidplan.py
 rem Undo (every save first backs up the plan as backup_<code>_rev<N>.json here):
 rem   update_plans.bat --list-backups     -> what backups exist, per plan

@@ -7,6 +7,7 @@ update_plans.bat does locally, and reports the whole log back to the Worker
 
   RAIDPLAN_PLANS   content of venomabyss_plans.txt (GitHub secret – holds the edit keys)
   SET              "main" (default) or "alt" – which lineups + which plans (raidplan.py --set)
+  RAID             "va" (default, Venomous Abyss) or "mf" (Midnight Falls) – raidplan.py --raid
   BOSSES           "all" or plan numbers separated by spaces/commas ("02 05")
   CHANGES          swaps / renames separated by commas, semicolons or newlines
                    ("Akka-Meslock, Miky=Hase"; same syntax as on the command line)
@@ -52,7 +53,8 @@ def main():
     changes = [c.strip() for c in re.split(r"[,;\n]+", os.environ.get("CHANGES", "")) if c.strip()]
     dry_run = os.environ.get("DRY_RUN", "").strip().lower() in ("1", "true", "yes")
     lineup_set = "alt" if os.environ.get("SET", "").strip().lower() == "alt" else "main"
-    base = {"set": lineup_set, "bosses": bosses, "changes": changes, "dryRun": dry_run, "startedAt": started,
+    raid = re.sub(r"[^a-z0-9]", "", os.environ.get("RAID", "").strip().lower()) or "va"
+    base = {"set": lineup_set, "raid": raid, "bosses": bosses, "changes": changes, "dryRun": dry_run, "startedAt": started,
             "runUrl": os.environ.get("RUN_URL", ""), "reason": os.environ.get("REASON", "")}
 
     plans = os.environ.get("RAIDPLAN_PLANS", "")
@@ -66,7 +68,7 @@ def main():
     plans_file = os.path.join(tmp, "plans.txt")
     with open(plans_file, "w", encoding="utf-8") as f:
         f.write(plans)
-    cmd = [sys.executable, "-X", "utf8", os.path.join(HERE, "raidplan.py"), "--boss", *bosses, "--set", lineup_set, "--plans-file", plans_file]
+    cmd = [sys.executable, "-X", "utf8", os.path.join(HERE, "raidplan.py"), "--boss", *bosses, "--set", lineup_set, "--raid", raid, "--plans-file", plans_file]
     if changes:
         changes_file = os.path.join(tmp, "changes.txt")
         with open(changes_file, "w", encoding="utf-8") as f:

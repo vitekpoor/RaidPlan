@@ -30,22 +30,30 @@
 
 <script>
 (function () {
-  var nav = document.querySelectorAll('.bossnav a');
+  var nav = document.querySelectorAll('.bossnav a:not(.raid)');
+  var raidLinks = document.querySelectorAll('.bossnav a.raid');
+  var raidOnly = document.querySelectorAll('.bossnav [data-raid]');
   var home = document.querySelectorAll('.view-home');
   var bosses = document.querySelectorAll('section.boss');
   function route() {
     var h = location.hash.replace('#', '') || 'boss-1';
-    if (!/^boss-([1-9]|1[01])$/.test(h)) h = 'boss-1';
-    // boss-9 = lair, boss-10/11 = Midnight Falls (druhý raid), zbytek Venomous Abyss
-    var isLair = (h === 'boss-9'), isMF = (h === 'boss-10' || h === 'boss-11');
+    // Venomous Abyss = boss-1 … boss-9 (9 = lair), samostatný raid Midnight Falls = mf-1, mf-2 (sekce s data-key)
+    if (!/^(boss-[1-9]|mf-[12])$/.test(h)) h = 'boss-1';
+    var isLair = (h === 'boss-9'), isMF = /^mf-/.test(h), raid = isMF ? 'mf' : 'va';
     var title = isMF ? 'Midnight Falls' : isLair ? 'The Tidebound Grotto' : 'The Venomous Abyss';
     document.getElementById('page-title').textContent = title;
     document.getElementById('page-eyebrow').textContent = isMF ? "Midnight · March on Quel'Danas" : isLair ? 'Midnight · Patch 12.1 · Lair boss 2. sezóny' : 'Midnight · Patch 12.1 · Raid 2. sezóny';
     document.title = title + ' · Eternal Shadows';
     home.forEach(function (el) { el.style.display = 'none'; });
-    bosses.forEach(function (el, i) {
-      el.style.display = (h === 'boss-' + (i + 1)) ? '' : 'none';
+    var n = 0;
+    bosses.forEach(function (el) {
+      var key = el.getAttribute('data-key') || 'boss-' + (++n);
+      el.style.display = (h === key) ? '' : 'none';
     });
+    // podmenu: jen bossové vybraného raidu (odkazy bez data-raid patří Venomous Abyss)
+    nav.forEach(function (a) { a.style.display = ((a.getAttribute('data-raid') || 'va') === raid) ? '' : 'none'; });
+    raidOnly.forEach(function (el) { el.style.display = (el.getAttribute('data-raid') === raid) ? '' : 'none'; });
+    raidLinks.forEach(function (a) { a.classList.toggle('active', a.getAttribute('data-raidlink') === raid); });
     nav.forEach(function (a) {
       a.classList.toggle('active', a.getAttribute('href') === '#' + h);
     });

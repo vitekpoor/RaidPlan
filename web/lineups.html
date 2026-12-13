@@ -39,7 +39,7 @@
   .lu th, .lu td { padding: 1px 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .lu th { text-align: left; vertical-align: top; text-transform: none; letter-spacing: 0; line-height: 1.3; padding-bottom: 3px; }
   .lu th:first-child { width: 1.5rem; padding: 0; }
-  .lu th.newraid, .lu td.newraid { border-left: 3px solid var(--accent); }   /* další raid */
+  .sets.raids button.on { background: var(--ink-strong, #fff); color: #0a0c0b; }
   .edit .lu th { overflow: visible; }   /* datum: kalendář input nesmí být oříznutý */
   .lu th .boss { display: block; font-size: 12.5px; font-weight: 700; color: var(--ink-strong); }
   .lu th .links a { color: var(--accent); text-decoration: none; font-size: 11px; font-weight: 400; margin-right: 7px; }
@@ -105,6 +105,7 @@
 </div>
 
 <div class="bar">
+  <span class="sets raids" id="raids" title="raid – každý má vlastní bosse, sestavy i plány"></span>
   <span class="sets" id="sets" title="Main = hlavní raid, Alt = alt raid – každý má vlastní sestavy i vlastní plány na raidplan.io"><button type="button" data-set="main" class="on">Main</button><button type="button" data-set="alt">Alt</button></span>
   <span id="status">Načítám…</span>
   <a href="comps.html" title="nejhranější sestavy top guild podle raider.io (první killy)">Meta sestavy top guild ↗</a>
@@ -150,7 +151,7 @@
   var CLASS_COLOR = { "death knight": "#C41E3A", "demon hunter": "#A330C9", druid: "#FF7C0A", evoker: "#33937F", hunter: "#AAD372", mage: "#3FC7EB",
                       monk: "#00FF98", paladin: "#F48CBA", priest: "#FFFFFF", rogue: "#FFF468", shaman: "#0070DD", warlock: "#8788EE", warrior: "#C69B3A" };
   var $ = function (s) { return document.querySelector(s); };
-  var state = { token: window.esAuth ? esAuth.token() : null, set: /^#alt/i.test(location.hash) ? "alt" : "main", sets: { main: [], alt: [] }, updated: {}, roster: [], bosses: [], size: 20, abs: {}, absTime: {}, edit: false, draft: null };
+  var state = { token: window.esAuth ? esAuth.token() : null, set: /alt/i.test(location.hash) ? "alt" : "main", raid: (/^#([a-z0-9]+)/i.exec(location.hash.replace(/^#alt$/i, "")) || [0, "va"])[1].replace(/-alt$/i, "").toLowerCase(), raids: [], sets: { main: [], alt: [] }, updated: {}, roster: [], bosses: [], size: 20, abs: {}, absTime: {}, edit: false, draft: null };
   if (window.esAuth) esAuth.onChange(function (t) { state.token = t; if (!t) { state.edit = false; state.draft = null; } render(); });
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function msg(ok, t) { var m = $("#msg"); m.className = ok ? "ok" : "err"; m.textContent = t || ""; }
@@ -215,11 +216,12 @@
   function load() {
     return Promise.all([
       fetch(API_BASE + "/api/roster", { cache: "no-store" }).then(function (r) { return r.json(); }),
-      fetch(API_BASE + "/api/lineups", { cache: "no-store" }).then(function (r) { return r.json(); }),
-      fetch(API_BASE + "/api/lineups?set=alt", { cache: "no-store" }).then(function (r) { return r.json(); })
+      fetch(API_BASE + "/api/lineups?raid=" + encodeURIComponent(state.raid), { cache: "no-store" }).then(function (r) { return r.json(); }),
+      fetch(API_BASE + "/api/lineups?set=alt&raid=" + encodeURIComponent(state.raid), { cache: "no-store" }).then(function (r) { return r.json(); })
     ]).then(function (res) {
       if (!res[0].ok || !res[1].ok || !res[2].ok) throw new Error(res[0].error || res[1].error || res[2].error || "chyba");
       state.roster = res[0].players || []; state.size = res[1].size || 20;
+      state.raids = res[1].raids || []; state.raid = res[1].raid || "va";   // neznámý raid v adrese → server vrátí první
       state.sets = { main: res[1].bosses || [], alt: res[2].bosses || [] }; state.updated = { main: res[1].updated, alt: res[2].updated };
       state.bosses = state.sets[state.set];
       var dates = state.sets.main.concat(state.sets.alt).map(function (b) { return b.date; }).filter(Boolean).sort();
@@ -230,21 +232,20 @@
     }).catch(function (err) { $("#status").textContent = "Data se nenačetla: " + err.message; });
   }
 
-  // první boss dalšího raidu (b.raid z API) = svislý oddělovač ve sloupci
-  function newRaid(list, bi) { return bi > 0 && (list[bi].raid || "") !== (list[bi - 1].raid || ""); }
-  function raidAttr(list, bi) { return (newRaid(list, bi) ? ' class="newraid"' : "") + (list[bi].raid ? ' title="' + esc(list[bi].raid) + '"' : ""); }
   // bodyOnly = jen řádky (změna data v hlavičce nesmí překreslit <input type=date>, jinak se při psaní ztratí fokus)
   function render(bodyOnly) {
     var list = state.edit ? state.draft : state.bosses;
     $("#page").classList.toggle("edit", state.edit); $("#page").classList.toggle("alt", state.set === "alt");
     $("#sets").querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", b.dataset.set === state.set); });
+    $("#raids").hidden = state.raids.length < 2;
+    $("#raids").innerHTML = state.raids.map(function (r) { return '<button type="button" data-raid="' + esc(r.id) + '"' + (r.id === state.raid ? ' class="on"' : "") + ">" + esc(r.name) + "</button>"; }).join("");
     $("#copymain").hidden = !(state.edit && state.set === "alt");
     var upd = state.updated[state.set], inh = state.set === "alt" && state.bosses.filter(function (b) { return b.inherited; }).length;
     $("#status").textContent = (upd ? "upraveno " + new Date(upd).toLocaleString("cs-CZ") : "") +
       (inh ? (upd ? " · " : "") + (inh === state.bosses.length ? "alt sestava zatím nebyla uložena – ukazuje se main" : inh + " bossů zatím přebírá main sestavu") : "");
     var head = "<tr><th></th>" + list.map(function (b, bi) {
       var n = b.slots.filter(Boolean).length, nb = b.slots.filter(isBuyer).length;
-      return "<th" + raidAttr(list, bi) + "><span class=\"boss\">" + esc(b.no + " " + b.name) + "</span><span class=\"links\">" + (b.planView ? "<a href=\"" + esc(b.planView) + "\" target=\"_blank\" rel=\"noopener\">Plán ↗</a>" : "") + "<a<a href=\"" + esc(b.guideUrl.replace(/^https?:\/\/[^/]+\/raid/, "raid.html")) + "\">Taktika ↗</a></span>" +
+      return "<th><span class=\"boss\">" + esc(b.no + " " + b.name) + "</span><span class=\"links\">" + (b.planView ? "<a href=\"" + esc(b.planView) + "\" target=\"_blank\" rel=\"noopener\">Plán ↗</a>" : "") + "<a<a href=\"" + esc(b.guideUrl.replace(/^https?:\/\/[^/]+\/raid/, "raid.html")) + "\">Taktika ↗</a></span>" +
         (state.edit ? '<input type="date" value="' + esc(b.date) + '" data-b="' + bi + '" data-f="date">' + (bi > 0 ? '<br><button class="mini" type="button" data-b="' + bi + '" data-act="copyprev" title="zkopírovat sestavu předchozího bosse">← kopírovat ' + esc(list[bi - 1].no) + "</button>" : "")
                     : '<span class="meta">' + (b.date ? esc(czDate(b.date)) : "bez data") + ' · <span class="cnt' + (n === state.size ? " full" : "") + '">' + n + "/" + state.size + "</span>" + (nb ? ' · <span class="buy" title="boostovaní kupci v sestavě">' + nb + "× kupec</span>" : "") + "</span>") +
         "</th>";
@@ -274,7 +275,6 @@
         var inner = state.edit
           ? '<select data-b="' + bi + '" data-s="' + i + '"><option value="">–</option>' + optionsFor(slot, b) + "</select>" + specSel
           : esc(name || "–") + (sp.cls && (!info || info.alt || info.badClass) ? "<small>" + esc(sp.cls) + "</small>" : "") + (sp.spec ? "<small>" + esc(specLabel(sp.spec)) + "</small>" : "");
-        if (newRaid(list, bi)) cls.push("newraid");
         return '<td class="slot ' + cls.join(" ") + '" style="' + style + '"' + (why ? ' title="' + esc(why) + '"' : "") + ">" + inner + "</td>";
       }).join("") + "</tr>");
     }
@@ -336,8 +336,21 @@
     var b = ev.target.closest("button[data-set]"); if (!b || b.dataset.set === state.set) return;
     if (state.edit) { msg(false, "Nejdřív ulož (nebo zruš) rozpracované úpravy."); return; }
     state.set = b.dataset.set; state.bosses = state.sets[state.set] || []; msg(true, "");
-    history.replaceState(null, "", state.set === "alt" ? "#alt" : location.pathname + location.search);
+    setHash();
     render(); renderSync();
+  });
+  // adresa: #alt, #mf, #mf-alt (první raid + main = bez hashe)
+  function setHash() {
+    var first = !state.raids.length || state.raids[0].id === state.raid, h = (first ? "" : state.raid) + (state.set === "alt" ? (first ? "alt" : "-alt") : "");
+    history.replaceState(null, "", h ? "#" + h : location.pathname + location.search);
+  }
+  // Raid: jiní bossové, jiné sestavy i plány; přepnutí jen mimo úpravy
+  $("#raids").addEventListener("click", function (ev) {
+    var b = ev.target.closest("button[data-raid]"); if (!b || b.dataset.raid === state.raid) return;
+    if (state.edit) { msg(false, "Nejdřív ulož (nebo zruš) rozpracované úpravy."); return; }
+    state.raid = b.dataset.raid; msg(true, ""); setHash();
+    sync.bossesBuilt = false;
+    load().then(renderSync);
   });
   $("#copymain").addEventListener("click", function () {
     if (!state.edit || state.set !== "alt") return;
@@ -349,7 +362,7 @@
   $("#save").addEventListener("click", function () {
     $("#save").disabled = true; msg(true, "Ukládám…");
     fetch(API_BASE + "/api/lineups", { method: "PUT", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + state.token },
-      body: JSON.stringify({ set: state.set, bosses: state.draft.map(function (b) { return { no: b.no, date: b.date, slots: b.slots }; }) }) })
+      body: JSON.stringify({ set: state.set, raid: state.raid, bosses: state.draft.map(function (b) { return { no: b.no, date: b.date, slots: b.slots }; }) }) })
       .then(function (r) { return r.json().then(function (d) { d._status = r.status; return d; }); }).then(function (d) {
         if (d._status === 401) { esAuth.logout(); throw new Error("Přihlášení vypršelo – přihlas se znovu."); }
         if (!d.ok) throw new Error(d.error || "uložení selhalo");
@@ -389,9 +402,10 @@
     $("#syncctl").hidden = !state.token;
     if (state.token) syncBosses();
     $("#syncbtn").disabled = !!(s && s.running);
-    $("#synctitle").textContent = "RaidPlan.io · " + (state.set === "alt" ? "ALT plány" : "main plány");
+    var rn = state.raids.filter(function (x) { return x.id === state.raid; })[0];
+    $("#synctitle").textContent = "RaidPlan.io · " + (rn && state.raids.length > 1 ? rn.name + " · " : "") + (state.set === "alt" ? "ALT plány" : "main plány");
     $("#syncbtn").textContent = state.set === "alt" ? "Synchronizovat ALT plány" : "Synchronizovat plány";
-    var setTag = function (x) { return x && x.set === "alt" ? " <b>ALT</b>" : " main"; };
+    var setTag = function (x) { var xr = x && x.raid && state.raids.length > 1 ? state.raids.filter(function (y) { return y.id === x.raid; })[0] : null; return (xr ? " " + esc(xr.name) : "") + (x && x.set === "alt" ? " <b>ALT</b>" : " main"); };
     var html = "";
     if (s && s.running) html = "<b>⏳ Synchronizace běží</b> (spuštěno " + esc(new Date(d.at).toLocaleTimeString("cs-CZ")) + (d.dryRun ? ", jen náhled" : "") + "," + setTag(d) + " plány " + esc(d.bosses.join(" ")) + (d.changes ? ", změny: " + esc(d.changes) : "") + ") – výsledek se objeví sám…";
     else if (r) {
@@ -411,7 +425,7 @@
   }
   $("#syncbtn").addEventListener("click", function () {
     var picked = Array.prototype.map.call($("#syncbosses").querySelectorAll("input:checked"), function (i) { return i.value; });
-    var body = { set: state.set, bosses: picked.indexOf("all") >= 0 || !picked.length ? "all" : picked, changes: $("#syncchanges").value.trim(), dryRun: $("#syncdry").checked, reason: "lineups page" };
+    var body = { set: state.set, raid: state.raid, bosses: picked.indexOf("all") >= 0 || !picked.length ? "all" : picked, changes: $("#syncchanges").value.trim(), dryRun: $("#syncdry").checked, reason: "lineups page" };
     if (state.edit) { syncMsg(false, "Nejdřív ulož (nebo zruš) rozpracované úpravy sestav."); return; }
     $("#syncbtn").disabled = true; syncMsg(true, "Spouštím…");
     fetch(API_BASE + "/api/lineups/sync", { method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + state.token }, body: JSON.stringify(body) })

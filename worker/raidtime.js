@@ -20,7 +20,7 @@
 
 import { json, nameKey, nowIso, todayPrague, addDays, normTime } from "./lib.js";
 import { loadRoster } from "./roster.js";
-import { loadLineups } from "./lineups.js";
+import { loadLineups, RAIDS } from "./lineups.js";
 import { postDiscord } from "./discord.js";
 
 const WEEK_START = 3;                                   // Wednesday (JS getDay: 0 = Sunday)
@@ -170,7 +170,8 @@ export async function overviewText(env, { anchor, offset = 0, hidePast = false }
   }
   if (missingKeys.size) {
     try {
-      const bosses = (await loadLineups(env)).filter((b) => b.slots.some(Boolean));   // bosses nobody is set for yet (a new raid) don't count
+      // all raids; bosses nobody is set for yet (a new raid) don't count
+      const bosses = (await Promise.all(RAIDS.map((r) => loadLineups(env, "main", r)))).flat().filter((b) => b.slots.some(Boolean));
       const names = new Map();
       w.days.filter((d) => !d.off).forEach((d) => d.missing.forEach((m) => names.set(nameKey(m.player), m.player)));
       const hits = [];

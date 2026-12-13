@@ -176,6 +176,9 @@ code {
 .guides .rplink { font-size: 10px; }
 .guides .muted { color: var(--muted); font-size: 13px; white-space: normal; }
 .posn strong { color: var(--ink-strong); font-weight: 600; }
+/* přepínač raidů v podmenu (bossové se ukazují jen z vybraného raidu) */
+.sub-nav a.raid { font-weight: 700; border-color: var(--ink); }
+.sub-nav a.raid.active { background: var(--ink-strong, #fff); border-color: var(--ink-strong, #fff); color: #0a0c0b; }
 .boss .tablewrap { background: var(--surface); }
 .boss th { background: var(--surface3); }
 </style>
@@ -186,6 +189,9 @@ code {
 <div class="container">
 <!-- @nav -->
 <nav class="sub-nav bossnav">
+  <a href="#boss-1" class="raid" data-raidlink="va">Venomous Abyss</a>
+  <a href="#mf-2" class="raid" data-raidlink="mf">Midnight Falls</a>
+  <span class="sep" aria-hidden="true"></span>
   <a href="#boss-1">I · Nek'zali</a>
   <a href="#boss-2">II · Sentinels</a>
   <a href="#boss-3">III · Vashnik</a>
@@ -194,11 +200,10 @@ code {
   <a href="#boss-6">VI · Twin Fangs</a>
   <a href="#boss-7">VII · Coiled Altar</a>
   <a href="#boss-8">VIII · Ula'tek</a>
-  <span class="sep" aria-hidden="true"></span>
+  <span class="sep" aria-hidden="true" data-raid="va"></span>
   <a href="#boss-9" class="lair">Lair · Nymrissa</a>
-  <span class="sep" aria-hidden="true"></span>
-  <a href="#boss-10" title="Midnight Falls">MF · Belo'ren</a>
-  <a href="#boss-11" title="Midnight Falls">MF · L'ura</a>
+  <a href="#mf-1" data-raid="mf">I · Belo'ren</a>
+  <a href="#mf-2" data-raid="mf">II · L'ura</a>
 </nav>
 </div>
 </header>

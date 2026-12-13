@@ -179,7 +179,7 @@
   var secs = { home: "sec-home", omluvenky: "sec-omluvenky", simc: "sec-simc" };
   function route() {
     var h = location.hash.replace("#", "");
-    if (/^boss-\d+$/.test(h)) { location.replace("raid.html#" + h); return; }   // staré odkazy na taktiky
+    if (/^(boss|mf)-\d+$/.test(h)) { location.replace("raid.html#" + h); return; }   // staré odkazy na taktiky
     if (!secs[h]) h = "home";
     Object.keys(secs).forEach(function (k) { document.getElementById(secs[k]).classList.toggle("show", k === h); });
     navLinks.forEach(function (a) { a.classList.toggle("active", a.getAttribute("data-sec") === h); });

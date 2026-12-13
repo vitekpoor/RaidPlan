@@ -5,7 +5,8 @@
 //                           raidplan.py swaps icon/role to that alt, attendance.py strips the suffix)
 //                           "Kupec 1", "Kupec 2" … = a boosted buyer taking the slot (not in the roster; raidplan.py
 //                           hands them the marker + assignments of the player they replace)
-//   PUT /api/lineups        (admin) { set?, bosses: [{ no, date, slots, planView? }] } – bosses not sent are left as they are
+//   every endpoint takes ?raid=va|mf (default va = Venomous Abyss; mf = Midnight Falls, its own bosses 01, 02) – see RAIDS
+//   PUT /api/lineups        (admin) { set?, raid?, bosses: [{ no, date, slots, planView? }] } – bosses not sent are left as they are
 // Two lineup SETS: "main" (default) and "alt" (the alt raid) – every endpoint takes ?set=alt (PUT: body.set). The alt set
 // has its own slots, dates and its own RaidPlan.io plans (clones of the main ones, 5th column of BOSSES), so trying new
 // players on the alt raid and syncing its plans never touches the main lineup. Alt rows live in the same table under
@@ -29,39 +30,51 @@ export const BOSSES = [
   ["07", "Coiled Altar", "https://raidplan.io/plan/v2p7xuwgtbauzh3k", "boss-7", "https://raidplan.io/plan/xhuyyjq8kcqgfrfx"],
   ["08", "Ula'tek", "https://raidplan.io/plan/v3u4qp9jugsdyzys", "boss-8", "https://raidplan.io/plan/xvey59udajcfk63x"],
   ["09", "Nymrissa", "https://raidplan.io/plan/g4skqtr53vrsx467", "boss-9", "https://raidplan.io/plan/4taddwjp3k53e2gp"],
-  // Midnight Falls (second raid, 2026-12-13) – 6th column = raid label (lineups.html draws a divider where it changes);
-  // Belo'ren has no plan yet (empty links → no "Plán ↗", the RaidPlan sync skips it)
-  ["10", "Belo'ren", "", "boss-10", "", "Midnight Falls"],
-  ["11", "L'ura", "https://raidplan.io/plan/aj8sh59asrr6kc6k", "boss-11", "https://raidplan.io/plan/esqd39z64et5ccdx", "Midnight Falls"],
 ];
+// Midnight Falls = a SEPARATE raid (2026-12-13) with its own boss numbers 01, 02. Belo'ren has no plan yet (empty links →
+// no "Plán ↗", the RaidPlan sync skips it).
+const BOSSES_MF = [
+  ["01", "Belo'ren", "", "mf-1", ""],
+  ["02", "L'ura", "https://raidplan.io/plan/aj8sh59asrr6kc6k", "mf-2", "https://raidplan.io/plan/esqd39z64et5ccdx"],
+];
+// Raids: every lineup endpoint takes ?raid=<id> (PUT / sync: body.raid), default "va". Rows of the first raid keep their
+// old keys ("02", "alt-02"); other raids are prefixed with the raid id ("mf-02", "alt-mf-02").
+export const RAIDS = [
+  { id: "va", name: "Venomous Abyss", bosses: BOSSES },
+  { id: "mf", name: "Midnight Falls", bosses: BOSSES_MF },
+];
+/** raid object for ?raid= / body.raid (unknown or missing → the first raid) */
+export function lineupRaid(v) { const id = String(v || "").trim().toLowerCase(); return RAIDS.find((r) => r.id === id) || RAIDS[0]; }
+const raidList = () => RAIDS.map((r) => ({ id: r.id, name: r.name }));
 export const SETS = ["main", "alt"];
 /** "alt" for ?set=alt / body.set "alt", otherwise "main" */
 export function lineupSet(v) { return String(v || "").trim().toLowerCase() === "alt" ? "alt" : "main"; }
-const rowKey = (set, no) => (set === "alt" ? "alt-" + no : no);
+const rowKey = (set, no, raid) => (set === "alt" ? "alt-" : "") + (raid && raid !== RAIDS[0] ? raid.id + "-" : "") + no;
 const CZ_DAYS = ["ne", "po", "út", "st", "čt", "pá", "so"];
 
-export async function loadLineups(env, set = "main") {
+export async function loadLineups(env, set = "main", raid = RAIDS[0]) {
   const rows = (await env.DB.prepare("SELECT * FROM lineups").all()).results;
   const byNo = new Map(rows.map((r) => [r.boss_no, r]));
-  return BOSSES.map(([no, name, plan, anchor, altPlan, raid]) => {
-    const own = byNo.get(rowKey(set, no));
+  return raid.bosses.map(([no, name, plan, anchor, altPlan]) => {
+    const own = byNo.get(rowKey(set, no, raid));
     const inherited = set === "alt" && !own;                 // alt boss never saved → shows the main boss
-    const r = own || (inherited ? byNo.get(no) : null) || {};
+    const r = own || (inherited ? byNo.get(rowKey("main", no, raid)) : null) || {};
     let slots = [];
     try { slots = JSON.parse(r.slots || "[]"); } catch (e) { slots = []; }
     slots = slots.slice(0, LINEUP_SIZE).map((s) => String(s || ""));
     while (slots.length < LINEUP_SIZE) slots.push("");
     const planView = set === "alt" ? (own && own.plan_view) || altPlan || "" : r.plan_view || plan;
-    return { no, name, raid: raid || "Venomous Abyss", planView, guideUrl: `${GUIDE_URL}#${anchor}`, date: r.date || "", slots, updatedAt: (own && own.updated_at) || (inherited ? null : r.updated_at) || null, ...(inherited ? { inherited: true } : {}) };
+    return { no, name, planView, guideUrl: `${GUIDE_URL}#${anchor}`, date: r.date || "", slots, updatedAt: (own && own.updated_at) || (inherited ? null : r.updated_at) || null, ...(inherited ? { inherited: true } : {}) };
   });
 }
 
 export async function getLineups(env, url) {
   const set = lineupSet(url && url.searchParams.get("set"));
-  const bosses = await loadLineups(env, set);
+  const raid = lineupRaid(url && url.searchParams.get("raid"));
+  const bosses = await loadLineups(env, set, raid);
   let updated = null;
   bosses.forEach((b) => { if (b.updatedAt && (!updated || b.updatedAt > updated)) updated = b.updatedAt; });
-  return json({ ok: true, set, size: LINEUP_SIZE, updated, bosses }, 200, { "cache-control": "public, max-age=0, s-maxage=30" });
+  return json({ ok: true, set, raid: raid.id, raidName: raid.name, raids: raidList(), size: LINEUP_SIZE, updated, bosses }, 200, { "cache-control": "public, max-age=0, s-maxage=30" });
 }
 
 export async function putLineups(request, env) {
@@ -69,7 +82,8 @@ export async function putLineups(request, env) {
   try { body = await request.json(); } catch (e) { return json({ ok: false, error: "body must be JSON" }, 400); }
   const list = Array.isArray(body.bosses) ? body.bosses : [];
   const set = lineupSet(body.set);
-  const known = new Map(BOSSES.map((b) => [b[0], b]));
+  const raid = lineupRaid(body.raid);
+  const known = new Map(raid.bosses.map((b) => [b[0], b]));
   const stmts = [], now = nowIso();
   for (const b of list) {
     const no = String(b.no || "").padStart(2, "0");
@@ -82,10 +96,10 @@ export async function putLineups(request, env) {
     stmts.push(env.DB.prepare(
       `INSERT INTO lineups (boss_no, boss, plan_view, date, slots, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
        ON CONFLICT(boss_no) DO UPDATE SET boss = excluded.boss, plan_view = excluded.plan_view, date = excluded.date, slots = excluded.slots, updated_at = excluded.updated_at`
-    ).bind(rowKey(set, no), known.get(no)[1], plan, date, JSON.stringify(slots), now));
+    ).bind(rowKey(set, no, raid), known.get(no)[1], plan, date, JSON.stringify(slots), now));
   }
   if (stmts.length) await env.DB.batch(stmts);
-  return json({ ok: true, set, bosses: stmts.length });
+  return json({ ok: true, set, raid: raid.id, bosses: stmts.length });
 }
 
 function czDate(iso) {
@@ -96,7 +110,7 @@ function czDate(iso) {
 }
 
 export async function getLineupsCsv(env, url) {
-  const bosses = await loadLineups(env, lineupSet(url && url.searchParams.get("set")));
+  const bosses = await loadLineups(env, lineupSet(url && url.searchParams.get("set")), lineupRaid(url && url.searchParams.get("raid")));
   const lines = [
     csvLine(["Boss", ...bosses.map((b) => `${b.no} ${b.name}`)]),
     csvLine(["Odkazy", ...bosses.map((b) => `Plán ${b.planView}  Taktika ${b.guideUrl}`)]),
