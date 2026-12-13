@@ -114,7 +114,9 @@ export async function raidplanNote(env, url) {
   const dr = await fetch(plan.doc_url, init);
   if (!dr.ok) return json({ ok: false, error: `raidplan.io doc ${dr.status}` }, 502);
   const doc = (await dr.json()) || {};
-  const clean = (t) => String(t || "").replace(/\r/g, "").trim();
+  // RaidPlan stores notes as markdown source, so a typed "[" comes back as "\[" – the export must give the text exactly as
+  // written (macros like /focus [@boss3, harm, exists] are copied 1:1), so markdown backslash escapes are removed
+  const clean = (t) => String(t || "").replace(/\r/g, "").replace(/\\([\\`*_{}\[\]()#+\-.!|<>~])/g, "$1").trim();
   const header = clean(doc.header_notes_raw), footer = clean(doc.footer_notes_raw);
   const steps = (Array.isArray(doc.step_notes_raw) ? doc.step_notes_raw : []).map((n, i) => ({ step: i + 1, note: clean(n) })).filter((x) => x.note);
   const singleNote = !!doc.single_note;
