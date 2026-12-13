@@ -730,14 +730,19 @@
   function bossLineup() { var no = lineupNo(), raid = lineupRaid(); return rosterRaw.lineups.filter(function (b) { return b.no === no && (b.raid || "va") === raid; })[0]; }
   /** players per spec for the current boss: the boss's lineup (one spec per player – slot "Hráč (Classa / spec)", else the
    *  character's roster spec), or the whole roster when the boss has no lineup yet */
-  /** lineup slot "Hráč", "Hráč (Classa)" or "Hráč (Classa / spec)" → { p: roster player, c: the character they bring, spec }
+  /** lineup slot "Hráč", "Hráč (Classa)", "Hráč (Classa / spec)" or "Hráč (Classa / [spec /] @Postava)" → { p: roster player, c: the character they bring, spec }
    *  (null when the player / character is not in the roster) */
   function resolveSlot(s) {
-    var mm = /^(.*?)\s*\(([^()]+)\)\s*$/.exec(s), name = (mm ? mm[1] : s).trim(), suf = mm ? mm[2].split("/") : [], cls = (suf[0] || "").trim(), spec = (suf[1] || "").trim();
+    var mm = /^(.*?)\s*\(([^()]+)\)\s*$/.exec(s), name = (mm ? mm[1] : s).trim(), suf = mm ? mm[2].split("/").map(function (x) { return x.trim(); }) : [], cls = suf.shift() || "", spec = "", chn = "";
+    suf.forEach(function (x) { if (x.charAt(0) === "@") chn = x.slice(1).trim(); else if (x) spec = x; });
     var p = rosterRaw.players.filter(function (x) { return nkey(x.name) === nkey(name); })[0]; if (!p) return null;
     var chars = p.characters || [], main = chars.filter(function (c) { return c.main; })[0] || chars[0]; if (!main) return null;
     var ofCls = cls ? chars.filter(function (c) { return nkey(c.class) === nkey(cls); }) : chars.filter(function (c) { return nkey(c.class) === nkey(main.class); });
     var c = ofCls[0] || main;
+    if (chn) {   // "Hráč (Classa / @Postava)" = exactly that character (an alt of the main's class); same name as the main = the alt
+      var nm = (cls ? ofCls : chars).filter(function (x) { return nkey(x.name) === nkey(chn); }), pick = nm.filter(function (x) { return x !== main; })[0] || nm[0];
+      if (pick) return { p: p, c: pick, spec: spec };
+    }
     if (spec) { var ws = ofCls.filter(function (x) { return specSlug(x.class, x.spec) === specSlug(x.class, spec); })[0]; if (ws) c = ws; }
     else if (ofCls.indexOf(main) >= 0) c = main;
     return { p: p, c: c, spec: spec };

@@ -681,9 +681,19 @@ def split_slot(cell):
     m = SLOT_CLASS_RE.match(cell.strip())
     if not m:
         return cell.strip(), "", ""
-    cls, _, spec = m.group(2).partition("/")
-    return (m.group(1).strip(), cls.strip().lower().replace(" ", ""),
-            spec.strip().lower().replace("_", "").replace(" ", ""))
+    cls, *rest = [x.strip() for x in m.group(2).split("/")]
+    # "Player (Class / @Character)" names the exact character (an alt of the
+    # main's class) — see slot_char(); the spec is the part without the "@"
+    spec = next((x for x in rest if x and not x.startswith("@")), "")
+    return (m.group(1).strip(), cls.lower().replace(" ", ""),
+            spec.lower().replace("_", "").replace(" ", ""))
+
+
+def slot_char(cell):
+    """'Hase (Rogue / @Hasee)' -> 'Hasee' (the character picked in the lineup), else ''."""
+    m = SLOT_CLASS_RE.match(cell.strip())
+    return next((x.strip()[1:].strip() for x in m.group(2).split("/")[1:]
+                 if x.strip().startswith("@")), "") if m else ""
 
 
 def load_lineups(lineup_set="main", raid=DEFAULT_RAID):
@@ -721,7 +731,7 @@ def load_lineups(lineup_set="main", raid=DEFAULT_RAID):
             continue
         date_str = next((r[ci].strip() for r in rows[1:first_slot]
                          if ci < len(r) and date_re.search(r[ci])), "")
-        players, classes, specs = [], {}, {}
+        players, classes, specs, chars = [], {}, {}, {}
         for r in slot_rows:
             if ci < len(r) and r[ci].strip():
                 name, cls, spec = split_slot(r[ci])
@@ -730,8 +740,10 @@ def load_lineups(lineup_set="main", raid=DEFAULT_RAID):
                     classes[norm(name)] = cls
                 if spec:
                     specs[norm(name)] = spec
+                if slot_char(r[ci]):
+                    chars[norm(name)] = slot_char(r[ci])
         lineups[m.group(1)] = {"header": head.strip(), "date": date_str,
-                               "players": players, "classes": classes, "specs": specs}
+                               "players": players, "classes": classes, "specs": specs, "chars": chars}
     if not lineups:
         # gviz silently serves the DEFAULT tab when the name doesn't exist,
         # so this usually means the tab was never created (or was renamed).
@@ -881,6 +893,12 @@ def roster_for_lineup(roster, alts, lineup):
         # discipline): the lineup spec picks the character
         want = SPEC_ALIASES.get(specs.get(pn, ""), specs.get(pn, ""))
         pick = next((c for c in chars if want and c[3] == want), chars[0])
+        # the lineup names the character ("Player (Class / @Character)"):
+        # that one, the alt first when it is spelled like the main
+        named = norm(lineup.get("chars", {}).get(pn, ""))
+        if named:
+            pick = next((c for c in sorted(chars, key=lambda c: c is hit)
+                         if norm(c[4]) == named), pick)
         if pick is hit:
             continue  # main character spelled out — nothing to swap
         out[key] = pick
