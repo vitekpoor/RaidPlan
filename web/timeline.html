@@ -370,7 +370,11 @@
     ["nekzali-the-soulcoiler", "01 Nek'zali", 3470, "Nek'zali the Soulcoiler"], ["entombed-sentinels", "02 Sentinels", 3445, "Entombed Sentinels"],
     ["vashnik-the-malignant", "03 Vashnik", 3455, "Vashnik the Malignant"], ["the-lost-explorers", "04 Explorers", 3497, "The Lost Explorers"],
     ["sszorak", "05 Sszorak", 3420, "Sszorak"], ["the-twin-fangs", "06 Twin Fangs", 3421, "The Twin Fangs"],
-    ["the-coiled-altar", "07 Coiled Altar", 3429, "The Coiled Altar"], ["ulatek", "08 Ula'tek", 3492, "Ula'tek"]];
+    ["the-coiled-altar", "07 Coiled Altar", 3429, "The Coiled Altar"], ["ulatek", "08 Ula'tek", 3492, "Ula'tek"],
+    // Midnight Falls = separate raid (lineups ?raid=mf, its own boss numbers): 5th = raid id, 6th = lineup number.
+    // lorrgs does not track it (no import from logs) – the page is there for the roster, NSRT boss timeline and the RaidPlan note.
+    ["beloren", "Midnight Falls · 01 Belo'ren", 3182, "Belo'ren, Child of Al'ar", "mf", "01"], ["midnight-falls", "Midnight Falls · 02 L'ura", 3183, "Midnight Falls", "mf", "02"]];
+  var RAID_IDS = ["va", "mf"];
   var SPEC_ID = { "warrior-protection": 73, "paladin-protection": 66, "deathknight-blood": 250, "monk-brewmaster": 268, "druid-guardian": 104, "demonhunter-vengeance": 581,
     "paladin-holy": 65, "priest-discipline": 256, "priest-holy": 257, "shaman-restoration": 264, "monk-mistweaver": 270, "druid-restoration": 105, "evoker-preservation": 1468,
     "warrior-arms": 71, "warrior-fury": 72, "paladin-retribution": 70, "hunter-survival": 255, "rogue-assassination": 259, "rogue-outlaw": 260, "rogue-subtlety": 261,
@@ -406,7 +410,8 @@
   // phase-relative cast times – the second source for the Boss row (lorrgs only has the casts it tracks)
   var NSRT_RAW = "https://raw.githubusercontent.com/Reloe/NorthernSkyRaidTools/main/NorthernSkyRaidTools/BossTimelines/MidnightS2/";
   var NSRT_FILES = { "nekzali-the-soulcoiler": "NekzaliTheSoulcoiler.lua", "entombed-sentinels": "EntombedSentinels.lua", "vashnik-the-malignant": "VashnikTheMalignant.lua",
-    "the-lost-explorers": "TheLostExplorers.lua", "sszorak": "Sszorak.lua", "the-twin-fangs": "TheTwinFangs.lua", "the-coiled-altar": "TheCoiledAltar.lua", "ulatek": "Ulatek.lua" };
+    "the-lost-explorers": "TheLostExplorers.lua", "sszorak": "Sszorak.lua", "the-twin-fangs": "TheTwinFangs.lua", "the-coiled-altar": "TheCoiledAltar.lua", "ulatek": "Ulatek.lua",
+    "beloren": "../MidnightS1/Beloren.lua", "midnight-falls": "../MidnightS1/MidnightFalls.lua" };
   // all talents of every spec (active ones = castable abilities) with icon names: Raidbots public data, CORS *
   var TALENTS_URL = "https://www.raidbots.com/static/data/live/talents.json", ZAM_ICON = "https://wow.zamimg.com/images/wow/icons/small/";
   var PALETTE = ["#e6194b", "#3cb44b", "#ffe119", "#4363d8", "#f58231", "#911eb4", "#46f0f0", "#f032e6", "#bcf60c", "#fabebe", "#008080", "#e6beff", "#9a6324", "#fffac8", "#800000", "#aaffc3", "#808000", "#ffd8b1", "#000075"];
@@ -701,14 +706,22 @@
     loadRoster().then(function () { buildRoster(); if (state.doc) { autoHealSet(); render(); } });
   });
   function loadRoster() {
-    return Promise.all([apiJson("/api/roster", { cache: "no-store" }), apiJson("/api/lineups" + (lineupSet === "alt" ? "?set=alt" : ""), { cache: "no-store" }).catch(function () { return {}; })]).then(function (r) {
-      rosterRaw = { players: (r[0] && r[0].players) || [], lineups: (r[1] && r[1].bosses) || [] };
+    // lineups of every raid (each boss tagged with its raid id – boss numbers repeat across raids)
+    return Promise.all([apiJson("/api/roster", { cache: "no-store" })].concat(RAID_IDS.map(function (id) {
+      return apiJson("/api/lineups?raid=" + id + (lineupSet === "alt" ? "&set=alt" : ""), { cache: "no-store" }).catch(function () { return {}; });
+    }))).then(function (r) {
+      var all = [];
+      RAID_IDS.forEach(function (id, i) { ((r[i + 1] && r[i + 1].bosses) || []).forEach(function (b) { b.raid = id; all.push(b); }); });
+      rosterRaw = { players: (r[0] && r[0].players) || [], lineups: all };
     }).catch(function () { rosterRaw = { players: [], lineups: [] }; });
   }
   function specSlug(cls, spec) { return String(cls || "").toLowerCase().replace(/[^a-z]/g, "") + "-" + String(spec || "").toLowerCase().replace(/[^a-z]/g, ""); }
   function nkey(s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim(); }
   /** lineup number of the boss ("08") = prefix of the BOSSES label */
-  function lineupNo() { var b = BOSSES.filter(function (x) { return x[0] === state.boss; })[0]; return b ? b[1].slice(0, 2) : ""; }
+  function lineupNo() { var b = BOSSES.filter(function (x) { return x[0] === state.boss; })[0]; return b ? b[5] || b[1].slice(0, 2) : ""; }
+  function lineupRaid() { var b = BOSSES.filter(function (x) { return x[0] === state.boss; })[0]; return (b && b[4]) || "va"; }
+  /** the current boss's lineup (its raid + number) */
+  function bossLineup() { var no = lineupNo(), raid = lineupRaid(); return rosterRaw.lineups.filter(function (b) { return b.no === no && (b.raid || "va") === raid; })[0]; }
   /** players per spec for the current boss: the boss's lineup (one spec per player – slot "Hráč (Classa / spec)", else the
    *  character's roster spec), or the whole roster when the boss has no lineup yet */
   /** lineup slot "Hráč", "Hráč (Classa)" or "Hráč (Classa / spec)" → { p: roster player, c: the character they bring, spec }
@@ -727,7 +740,7 @@
    *  player brings to this boss } – from the boss lineup, or every player's main when the boss has no lineup. A character
    *  spelled like ANOTHER player's name is not an alias (the player wins). */
   function noteNameMap() {
-    var no = lineupNo(), lu = rosterRaw.lineups.filter(function (b) { return b.no === no; })[0], m = {}, playerKeys = {};
+    var lu = bossLineup(), m = {}, playerKeys = {};
     rosterRaw.players.forEach(function (p) { playerKeys[nkey(p.name)] = 1; });
     function put(p, c) {
       var pk = nkey(p.name), keys = [pk];
@@ -761,12 +774,12 @@
     return { text: out + text.slice(pos), n: n };
   }
   function buildRoster() {
-    var m = {}, no = lineupNo(), lu = rosterRaw.lineups.filter(function (b) { return b.no === no; })[0];
+    var m = {}, lu = bossLineup();
     var slots = lu ? lu.slots.filter(Boolean) : [];
     function add(slug, p, c) { if (!SPEC[slug]) return; (m[slug] = m[slug] || []).push({ label: c.main ? p.name : p.name + " (" + c.name + ")", char: c.name }); }
     if (slots.length) {
       slots.forEach(function (s) { var r = resolveSlot(s); if (r) add(specSlug(r.c.class, r.spec || r.c.spec), r.p, r.c); });
-      state.rosterFrom = (lineupSet === "alt" ? "ALT " : "") + "sestava " + no + " (" + slots.length + " hráčů)";
+      state.rosterFrom = (lineupSet === "alt" ? "ALT " : "") + "sestava " + lineupNo() + " (" + slots.length + " hráčů)";
     } else {
       rosterRaw.players.forEach(function (p) { (p.characters || []).forEach(function (c) { add(specSlug(c.class, c.spec), p, c); }); });
       state.rosterFrom = "celý roster (boss nemá sestavu)";
@@ -1282,7 +1295,7 @@
   // is what gets exported. rpNote.chars = the note with player names rewritten to this boss's characters (noteNameMap).
   var rpNote = { boss: null, p: null, data: null, chars: null };
   function fetchRaidplanNote() {
-    rpNote = { boss: state.boss, data: null, chars: null, p: apiJson("/api/timeline/raidplan?boss=" + lineupNo() + (lineupSet === "alt" ? "&set=alt" : "") + "&fresh=1", { cache: "no-store" }).then(function (d) {
+    rpNote = { boss: state.boss, data: null, chars: null, p: apiJson("/api/timeline/raidplan?boss=" + lineupNo() + "&raid=" + lineupRaid() + (lineupSet === "alt" ? "&set=alt" : "") + "&fresh=1", { cache: "no-store" }).then(function (d) {
       if (!d || !d.ok) throw new Error((d && d.error) || "RaidPlan nedostupný");
       rpNote.data = d; rpNote.chars = toCharNames(d.text || "", state.nameMap || noteNameMap()); return d;
     }) };
