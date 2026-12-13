@@ -169,7 +169,9 @@ KNOWN_SPECS = {
     "warrior":     {"arms", "fury", "protection"},
 }
 SPEC_ALIASES = {"marksmanship": "marksmenship", "mm": "marksmenship",
-                "bm": "beastmastery", "beast": "beastmastery", "ww": "windwalker",
+                "bm": "beastmastery", "beast": "beastmastery",
+                "beast_mastery": "beastmastery", "beast mastery": "beastmastery",
+                "ww": "windwalker",
                 "mw": "mistweaver", "bdk": "blood", "disc": "discipline",
                 "resto": "restoration", "ret": "retribution", "prot": "protection",
                 "veng": "vengeance", "aug": "augmentation", "dev": "devastation",
@@ -568,6 +570,26 @@ def load_roster_tab(with_alts=False):
                 entry(player, cell(iac), cell(iar) or role, cell(ias), cell(iach)))
     if not roster:
         sys.exit(f"Tab '{ROSTER_TAB}' contains no players.")
+    # The CSV keeps the old sheet layout = ONE alt per player. Players with
+    # more alts (Schizoid: DH main, DH alt, druid alt) have the rest only in
+    # the JSON roster — take every non-main character from there.
+    if roster_url.endswith("/roster.csv"):
+        try:
+            data = json.loads(http_bytes(roster_url[:-4]).decode("utf-8", "replace"))
+            for p in data.get("players", []):
+                key = norm(p.get("name", ""))
+                if key not in roster:
+                    continue
+                chars = p.get("characters", [])
+                main = next((c for c in chars if c.get("main")), chars[0] if chars else None)
+                extra = [entry(roster[key][0], c["class"], c.get("role") or roster[key][2],
+                               c.get("spec", ""), c.get("label") or c.get("name", ""))
+                         for c in chars if c is not main and c.get("class")]
+                if extra:
+                    alts[key] = extra
+        except Exception as e:  # the CSV alone still works for single-alt players
+            print(f"  WARNING: could not load all alts from the JSON roster ({e}) — "
+                  f"only the first alt of each player is known")
     # character name -> player, so "Ejakulátorka" in a marker or a note is
     # recognised as Gina. A character spelled like ANOTHER player's name is
     # not an alias (the player wins); one spelled like its own player is fine.
