@@ -414,7 +414,7 @@ def norm(name):
 def plan_code(url_or_code):
     """Return (code, key). key is set when a private edit link
     raidplan.io/plan/<code>/<key> was pasted, else None."""
-    m = re.search(r"raidplan\.io/plan/([a-z0-9]+)(?:/([A-Za-z0-9]{16,}))?", url_or_code)
+    m = re.search(r"raidplan\.io/plan/([a-z0-9]+)(?:/([A-Za-z0-9_-]{16,}))?", url_or_code)
     if m:
         return m.group(1), m.group(2)
     return url_or_code.strip().strip("/"), None
