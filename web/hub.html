@@ -91,7 +91,7 @@
     <a class="tile" href="roster.html"><h4><span class="ico" aria-hidden="true">☷</span>Roster</h4><p>Hráči, postavy, classy a role.</p><span class="go">Otevřít roster →</span></a>
     <a class="tile" href="attendance.html"><h4><span class="ico" aria-hidden="true">✓</span>Docházka</h4><p>Kdo na raidu byl (addon ES Attendance) a přehled omluvenek.</p><span class="go">Otevřít docházku →</span></a>
     <a class="tile" href="lineups.html"><h4><span class="ico" aria-hidden="true">⚑</span>Sestavy</h4><p>20 hráčů na každého bosse, s omluvenkami na den raidu.</p><span class="go">Otevřít sestavy →</span></a>
-    <a class="tile" href="raid.html"><h4><span class="ico" aria-hidden="true">✦</span>Raid taktiky</h4><p>Venomous Abyss a lair boss Nymrissa.</p><span class="go">Číst taktiky →</span></a>
+    <a class="tile" href="raid.html"><h4><span class="ico" aria-hidden="true">✦</span>Raid taktiky</h4><p>Venomous Abyss, lair boss Nymrissa a Midnight Falls.</p><span class="go">Číst taktiky →</span></a>
     <a class="tile" href="flopik.html"><h4><span class="ico" aria-hidden="true">☠</span>Flopik</h4><p>Faily po pullech z Warcraft Logs.</p><span class="go">Otevřít Flopik →</span></a>
   </div>
 
@@ -179,7 +179,7 @@
   var secs = { home: "sec-home", omluvenky: "sec-omluvenky", simc: "sec-simc" };
   function route() {
     var h = location.hash.replace("#", "");
-    if (/^boss-\d$/.test(h)) { location.replace("raid.html#" + h); return; }   // staré odkazy na taktiky
+    if (/^boss-\d+$/.test(h)) { location.replace("raid.html#" + h); return; }   // staré odkazy na taktiky
     if (!secs[h]) h = "home";
     Object.keys(secs).forEach(function (k) { document.getElementById(secs[k]).classList.toggle("show", k === h); });
     navLinks.forEach(function (a) { a.classList.toggle("active", a.getAttribute("data-sec") === h); });

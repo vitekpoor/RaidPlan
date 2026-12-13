@@ -35,11 +35,13 @@
   var bosses = document.querySelectorAll('section.boss');
   function route() {
     var h = location.hash.replace('#', '') || 'boss-1';
-    if (!/^boss-[1-9]$/.test(h)) h = 'boss-1';
-    var isLair = (h === 'boss-9');
-    document.getElementById('page-title').textContent = isLair ? 'The Tidebound Grotto' : 'The Venomous Abyss';
-    document.getElementById('page-eyebrow').textContent = isLair ? 'Midnight · Patch 12.1 · Lair boss 2. sezóny' : 'Midnight · Patch 12.1 · Raid 2. sezóny';
-    document.title = (isLair ? 'The Tidebound Grotto' : 'The Venomous Abyss') + ' · Eternal Shadows';
+    if (!/^boss-([1-9]|1[01])$/.test(h)) h = 'boss-1';
+    // boss-9 = lair, boss-10/11 = Midnight Falls (druhý raid), zbytek Venomous Abyss
+    var isLair = (h === 'boss-9'), isMF = (h === 'boss-10' || h === 'boss-11');
+    var title = isMF ? 'Midnight Falls' : isLair ? 'The Tidebound Grotto' : 'The Venomous Abyss';
+    document.getElementById('page-title').textContent = title;
+    document.getElementById('page-eyebrow').textContent = isMF ? "Midnight · March on Quel'Danas" : isLair ? 'Midnight · Patch 12.1 · Lair boss 2. sezóny' : 'Midnight · Patch 12.1 · Raid 2. sezóny';
+    document.title = title + ' · Eternal Shadows';
     home.forEach(function (el) { el.style.display = 'none'; });
     bosses.forEach(function (el, i) {
       el.style.display = (h === 'boss-' + (i + 1)) ? '' : 'none';

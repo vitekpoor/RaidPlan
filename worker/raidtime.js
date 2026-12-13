@@ -170,7 +170,7 @@ export async function overviewText(env, { anchor, offset = 0, hidePast = false }
   }
   if (missingKeys.size) {
     try {
-      const bosses = await loadLineups(env);
+      const bosses = (await loadLineups(env)).filter((b) => b.slots.some(Boolean));   // bosses nobody is set for yet (a new raid) don't count
       const names = new Map();
       w.days.filter((d) => !d.off).forEach((d) => d.missing.forEach((m) => names.set(nameKey(m.player), m.player)));
       const hits = [];

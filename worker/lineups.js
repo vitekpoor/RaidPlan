@@ -29,6 +29,10 @@ export const BOSSES = [
   ["07", "Coiled Altar", "https://raidplan.io/plan/v2p7xuwgtbauzh3k", "boss-7", "https://raidplan.io/plan/xhuyyjq8kcqgfrfx"],
   ["08", "Ula'tek", "https://raidplan.io/plan/v3u4qp9jugsdyzys", "boss-8", "https://raidplan.io/plan/xvey59udajcfk63x"],
   ["09", "Nymrissa", "https://raidplan.io/plan/g4skqtr53vrsx467", "boss-9", "https://raidplan.io/plan/4taddwjp3k53e2gp"],
+  // Midnight Falls (second raid, 2026-12-13) – 6th column = raid label (lineups.html draws a divider where it changes);
+  // Belo'ren has no plan yet (empty links → no "Plán ↗", the RaidPlan sync skips it)
+  ["10", "Belo'ren", "", "boss-10", "", "Midnight Falls"],
+  ["11", "L'ura", "https://raidplan.io/plan/aj8sh59asrr6kc6k", "boss-11", "https://raidplan.io/plan/esqd39z64et5ccdx", "Midnight Falls"],
 ];
 export const SETS = ["main", "alt"];
 /** "alt" for ?set=alt / body.set "alt", otherwise "main" */
@@ -39,7 +43,7 @@ const CZ_DAYS = ["ne", "po", "út", "st", "čt", "pá", "so"];
 export async function loadLineups(env, set = "main") {
   const rows = (await env.DB.prepare("SELECT * FROM lineups").all()).results;
   const byNo = new Map(rows.map((r) => [r.boss_no, r]));
-  return BOSSES.map(([no, name, plan, anchor, altPlan]) => {
+  return BOSSES.map(([no, name, plan, anchor, altPlan, raid]) => {
     const own = byNo.get(rowKey(set, no));
     const inherited = set === "alt" && !own;                 // alt boss never saved → shows the main boss
     const r = own || (inherited ? byNo.get(no) : null) || {};
@@ -48,7 +52,7 @@ export async function loadLineups(env, set = "main") {
     slots = slots.slice(0, LINEUP_SIZE).map((s) => String(s || ""));
     while (slots.length < LINEUP_SIZE) slots.push("");
     const planView = set === "alt" ? (own && own.plan_view) || altPlan || "" : r.plan_view || plan;
-    return { no, name, planView, guideUrl: `${GUIDE_URL}#${anchor}`, date: r.date || "", slots, updatedAt: (own && own.updated_at) || (inherited ? null : r.updated_at) || null, ...(inherited ? { inherited: true } : {}) };
+    return { no, name, raid: raid || "Venomous Abyss", planView, guideUrl: `${GUIDE_URL}#${anchor}`, date: r.date || "", slots, updatedAt: (own && own.updated_at) || (inherited ? null : r.updated_at) || null, ...(inherited ? { inherited: true } : {}) };
   });
 }
 
