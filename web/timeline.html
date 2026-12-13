@@ -71,6 +71,9 @@
 <script src="https://wow.zamimg.com/js/tooltips.js" async></script>
 <style>
   :root { --wrap: 1900px; --lbl: 262px; --lane: 28px; --head: 40px; }
+  .sets { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+  .sets button { background: transparent; border: 0; color: var(--muted); font: inherit; font-weight: 700; font-size: 13.5px; padding: 6px 18px; cursor: pointer; }
+  .sets button.on { background: var(--ink-strong, #fff); color: #0a0c0b; }
   .bar { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 0 0 8px; font-size: 13px; color: var(--muted); }
   .bar .sp { flex: 1; }
   .bar select, .bar input[type=text], dialog select, dialog input[type=text], dialog input[type=number] { background: var(--surface2); color: var(--ink); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; }
@@ -240,6 +243,7 @@
 </div>
 
 <div class="bar">
+  <span class="sets" id="raids" title="raid – každý má vlastní bosse, sestavy i plány"></span>
   <label>Boss <select id="boss"></select></label>
   <label title="ze které sestavy (lineups.html) se berou hráči u speců a ze kterého RaidPlan plánu poznámka do NSRT exportu">Sestava <select id="lset"><option value="main">Main</option><option value="alt">Alt</option></select></label>
   <span id="status">Načítám…</span>
@@ -373,8 +377,10 @@
     ["the-coiled-altar", "07 Coiled Altar", 3429, "The Coiled Altar"], ["ulatek", "08 Ula'tek", 3492, "Ula'tek"],
     // Midnight Falls = separate raid (lineups ?raid=mf, its own boss numbers): 5th = raid id, 6th = lineup number.
     // lorrgs does not track it (no import from logs) – the page is there for the roster, NSRT boss timeline and the RaidPlan note.
-    ["beloren", "Midnight Falls · 01 Belo'ren", 3182, "Belo'ren, Child of Al'ar", "mf", "01"], ["midnight-falls", "Midnight Falls · 02 L'ura", 3183, "Midnight Falls", "mf", "02"]];
-  var RAID_IDS = ["va", "mf"];
+    ["beloren", "01 Belo'ren", 3182, "Belo'ren, Child of Al'ar", "mf", "01"], ["midnight-falls", "02 L'ura", 3183, "Midnight Falls", "mf", "02"]];
+  // raid switch above the boss select: [id, name, boss shown when the raid is picked for the first time]
+  var RAIDS = [["va", "Venomous Abyss", "the-coiled-altar"], ["mf", "Midnight Falls", "midnight-falls"]];
+  var RAID_IDS = RAIDS.map(function (r) { return r[0]; });
   var SPEC_ID = { "warrior-protection": 73, "paladin-protection": 66, "deathknight-blood": 250, "monk-brewmaster": 268, "druid-guardian": 104, "demonhunter-vengeance": 581,
     "paladin-holy": 65, "priest-discipline": 256, "priest-holy": 257, "shaman-restoration": 264, "monk-mistweaver": 270, "druid-restoration": 105, "evoker-preservation": 1468,
     "warrior-arms": 71, "warrior-fury": 72, "paladin-retribution": 70, "hunter-survival": 255, "rogue-assassination": 259, "rogue-outlaw": 260, "rogue-subtlety": 261,
@@ -1584,7 +1590,20 @@
 
   // ---------- toolbar ----------
   var bsel = $("boss");
-  BOSSES.forEach(function (b) { var o = el("option", "", esc(b[1])); o.value = b[0]; bsel.appendChild(o); });
+  function raidOf(slug) { var b = BOSSES.filter(function (x) { return x[0] === slug; })[0]; return (b && b[4]) || "va"; }
+  var lastBoss = {};   // raid id → boss last shown there (switching back returns to it)
+  /** raid pills + the boss select filled with the bosses of the current boss's raid */
+  function syncRaidUI() {
+    var raid = raidOf(state.boss); lastBoss[raid] = state.boss;
+    $("raids").innerHTML = RAIDS.map(function (r) { return '<button type="button" data-raid="' + r[0] + '"' + (r[0] === raid ? ' class="on"' : "") + ">" + esc(r[1]) + "</button>"; }).join("");
+    bsel.innerHTML = "";
+    BOSSES.forEach(function (b) { if ((b[4] || "va") !== raid) return; var o = el("option", "", esc(b[1])); o.value = b[0]; bsel.appendChild(o); });
+    bsel.value = state.boss;
+  }
+  $("raids").addEventListener("click", function (ev) {
+    var t = ev.target.closest("button[data-raid]"); if (!t || t.dataset.raid === raidOf(state.boss)) return;
+    var r = RAIDS.filter(function (x) { return x[0] === t.dataset.raid; })[0]; if (r) switchBoss(lastBoss[r[0]] || r[2]);
+  });
   function bossFromHash() {
     var h = decodeURIComponent(location.hash.replace(/^#/, "")), n = /^(\d\d)$/.exec(h);
     if (n) { var b = BOSSES.filter(function (x) { return x[1].indexOf(n[1] + " ") === 0; })[0]; return b ? b[0] : null; }
@@ -1592,7 +1611,7 @@
   }
   function switchBoss(slug) {
     if (state.dirty && !confirm("Máš neuložené změny, zahodit?")) { bsel.value = state.boss; return; }
-    state.boss = slug; bsel.value = slug; state.edit = false; state.dirty = false;
+    state.boss = slug; syncRaidUI(); state.edit = false; state.dirty = false;
     if (location.hash !== "#" + slug) history.replaceState(null, "", "#" + slug);
     load();
   }
@@ -1641,7 +1660,7 @@
   try { state.pps = Number(localStorage.getItem("tlZoom")) || 6; state.onlyRoster = localStorage.getItem("tlRoster") === "1"; state.onlyHeal = localStorage.getItem("tlHeal") === "1"; } catch (e) {}
   $("onlyHeal").checked = state.onlyHeal;
   $("onlyRoster").checked = state.onlyRoster;
-  state.boss = bossFromHash() || "the-coiled-altar"; bsel.value = state.boss;
+  state.boss = bossFromHash() || "the-coiled-altar"; syncRaidUI();
   loadRoster().then(load);
 })();
 </script>
