@@ -92,7 +92,16 @@ LINEUP_SIZE = 20
 # in row 1, slot rows labeled 1..20 in column A (rows are located by those
 # labels — gviz drops empty rows, so absolute row numbers can't be trusted).
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_PLANS_FILE = os.path.join(SCRIPT_DIR, "venomabyss_plans.txt")
+# One plans file per RAID (boss numbers + view/edit links, gitignored): --raid picks it.
+DEFAULT_RAID = "va"
+PLANS_FILES = {"va": "venomabyss_plans.txt", "mf": "midnightfalls_plans.txt"}
+
+
+def plans_file_for(raid):
+    return os.path.join(SCRIPT_DIR, PLANS_FILES.get(raid, f"{raid}_plans.txt"))
+
+
+DEFAULT_PLANS_FILE = plans_file_for(DEFAULT_RAID)
 # Where in-place saves park the untouched document (and where --restore looks).
 BACKUP_DIR = SCRIPT_DIR
 BACKUP_RE = re.compile(r"^backup_([a-z0-9]+)_rev(\d+)\.json$")
@@ -574,21 +583,14 @@ def load_roster_tab(with_alts=False):
     return (roster, alts) if with_alts else roster
 
 
-DEFAULT_RAID = "va"
-RAID_HEAD_RE = re.compile(r"^\[([a-z0-9]+)\]")
-
-
-def load_plans_file(path, lineup_set="main", raid=DEFAULT_RAID):
-    """Parse venomabyss_plans.txt -> {'01': {name, code, key}, ...}.
-    The file holds several RAIDS: a line "[mf] Midnight Falls" starts the
-    section of raid 'mf' (its own boss numbers 01, 02 ...); everything before
-    the first such line is raid 'va' (Venomous Abyss). Only the bosses of
-    `raid` are returned.
+def load_plans_file(path, lineup_set="main"):
+    """Parse a plans file (venomabyss_plans.txt, midnightfalls_plans.txt —
+    one per raid) -> {'01': {name, code, key}, ...}.
     Each boss has its MAIN plan (view:/edit: lines) and, once --make-alt has
     cloned it, an ALT plan (alt-view:/alt-edit: lines) for the alt-raid
     lineup. lineup_set picks which pair ends up in code/key; a boss without
     a plan for that set has neither."""
-    plans, cur, section = {}, None, DEFAULT_RAID
+    plans, cur = {}, None
     try:
         f = open(path, encoding="utf-8-sig")
     except OSError as e:
@@ -597,12 +599,6 @@ def load_plans_file(path, lineup_set="main", raid=DEFAULT_RAID):
         for line in f:
             line = line.strip()
             if not line or line.startswith("#"):
-                continue
-            m = RAID_HEAD_RE.match(line)
-            if m:
-                section, cur = m.group(1), None
-                continue
-            if section != raid:
                 continue
             m = re.match(r"^(\d{2})(?:\s+(.+))?$", line)
             if m:
@@ -622,8 +618,8 @@ def make_alt_plans(args):
     """--make-alt: clone every boss's MAIN plan into an ALT plan (named
     "<name> (ALT)") and write its alt-view:/alt-edit: links into the plans
     file. Bosses that already have an alt plan are left alone."""
-    main = load_plans_file(args.plans_file, "main", args.raid)
-    alt = load_plans_file(args.plans_file, "alt", args.raid)
+    main = load_plans_file(args.plans_file, "main")
+    alt = load_plans_file(args.plans_file, "alt")
     with open(args.plans_file, encoding="utf-8-sig") as f:
         lines = f.read().split("\n")
     made = 0
@@ -641,15 +637,7 @@ def make_alt_plans(args):
         code, key = clone["plan"]["code"], clone["access_key"]
         # the links go into the file BEFORE the rename, so a failed rename
         # never loses the key of a plan that already exists
-        # the boss line inside this raid's section (numbers repeat across raids)
-        sec, at = DEFAULT_RAID, None
-        for i, l in enumerate(lines):
-            hm = RAID_HEAD_RE.match(l.strip())
-            if hm:
-                sec = hm.group(1)
-            elif sec == args.raid and re.match(rf"^{num}(\s|$)", l.strip()):
-                at = i
-                break
+        at = next(i for i, l in enumerate(lines) if re.match(rf"^{num}(\s|$)", l.strip()))
         end = at + 1
         while end < len(lines) and re.match(r"^\s*(alt-)?(view|edit):", lines[end]):
             end += 1
@@ -955,7 +943,7 @@ def char_text_map(lineup_players, renames, roster, chars=False):
 
 def boss_mode(args, cli_renames):
     """--boss NN [NN ...] | all — sync plans with the Boss sestavy tab."""
-    plans = load_plans_file(args.plans_file, args.set, args.raid)
+    plans = load_plans_file(args.plans_file, args.set)
     print(f"Raid: {args.raid}")
     print(f"Lineup set: {args.set.upper()}" + (" (alt raid — its own lineups and its own plans)"
                                              if args.set == "alt" else ""))
@@ -1028,7 +1016,7 @@ def list_backups(plans):
 
 def restore_mode(args):
     """--restore [FILE|latest|revN]: push a backup document back to its plan."""
-    plans = load_plans_file(args.plans_file, args.set, args.raid) if os.path.isfile(args.plans_file) else {}
+    plans = load_plans_file(args.plans_file, args.set) if os.path.isfile(args.plans_file) else {}
     if args.list_backups:
         list_backups(plans)
         return
@@ -1336,9 +1324,9 @@ def main():
                         "lineups (lineups.html switch) and its own cloned plans (alt-view:/alt-edit: "
                         "lines of the plans file) — syncing one never touches the other")
     g.add_argument("--raid", default=DEFAULT_RAID, metavar="ID",
-                   help="which raid: 'va' (default, Venomous Abyss) or another section of the plans "
-                        "file / lineups.html raid switch, e.g. 'mf' (Midnight Falls). Boss numbers "
-                        "start at 01 in every raid: --raid mf --boss 02")
+                   help="which raid: 'va' (default, Venomous Abyss) or 'mf' (Midnight Falls) – the raid "
+                        "switch of lineups.html. Every raid has its own plans file and its own boss "
+                        "numbers from 01: --raid mf --boss 02")
     g.add_argument("--make-alt", action="store_true",
                    help="one-off: clone every boss's main plan into an alt plan and record its "
                         "links in the plans file (bosses that already have one are skipped)")
@@ -1346,8 +1334,9 @@ def main():
                    help="write notes/texts/assignment markers with the CHARACTER names the players bring "
                         "to that boss (Roster Main/Alt char per the lineup) instead of player names "
                         "(default: player names; timeline.html converts them at NSRT export)")
-    g.add_argument("--plans-file", default=DEFAULT_PLANS_FILE,
-                   help="boss list with view/edit links (default: venomabyss_plans.txt "
+    g.add_argument("--plans-file", default=None,
+                   help="boss list with view/edit links (default: the --raid's file — "
+                        "venomabyss_plans.txt, midnightfalls_plans.txt for --raid mf — "
                         "next to this script)")
 
     g = ap.add_argument_group("what to change")
@@ -1408,6 +1397,8 @@ def main():
                  if argv[i] == "--boss" and argv[i + 1] == "--boss")
         del argv[i]
     args = ap.parse_args(argv)
+    if not args.plans_file:
+        args.plans_file = plans_file_for(args.raid)
 
     # --boss is greedy (nargs=+), so swaps/renames typed after it land in its
     # list ("--boss 02 Miky-Hase"); ones typed before it land in the plan

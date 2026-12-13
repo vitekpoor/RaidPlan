@@ -6,6 +6,7 @@ update_plans.bat does locally, and reports the whole log back to the Worker
 (POST /api/lineups/sync-result) so lineups.html can show what happened.
 
   RAIDPLAN_PLANS   content of venomabyss_plans.txt (GitHub secret – holds the edit keys)
+  RAIDPLAN_PLANS_MF  content of midnightfalls_plans.txt (secret; used when RAID=mf – every raid has its own file)
   SET              "main" (default) or "alt" – which lineups + which plans (raidplan.py --set)
   RAID             "va" (default, Venomous Abyss) or "mf" (Midnight Falls) – raidplan.py --raid
   BOSSES           "all" or plan numbers separated by spaces/commas ("02 05")
@@ -57,9 +58,10 @@ def main():
     base = {"set": lineup_set, "raid": raid, "bosses": bosses, "changes": changes, "dryRun": dry_run, "startedAt": started,
             "runUrl": os.environ.get("RUN_URL", ""), "reason": os.environ.get("REASON", "")}
 
-    plans = os.environ.get("RAIDPLAN_PLANS", "")
+    secret, source = ("RAIDPLAN_PLANS", "venomabyss_plans.txt") if raid == "va" else ("RAIDPLAN_PLANS_" + raid.upper(), {"mf": "midnightfalls_plans.txt"}.get(raid, raid + "_plans.txt"))
+    plans = os.environ.get(secret, "")
     if not plans.strip():
-        log = "GitHub secret RAIDPLAN_PLANS is missing – it must contain venomabyss_plans.txt (plan numbers + view/edit links)."
+        log = f"GitHub secret {secret} is missing – it must contain {source} (plan numbers + view/edit links)."
         print(log)
         report({**base, "ok": False, "exitCode": 2, "log": log, "finishedAt": started})
         sys.exit(2)

@@ -13,7 +13,8 @@ rem   update_plans.bat 02 Miky=Hase       -> sync + explicit rename
 rem   update_plans.bat 02 --dry-run       -> preview without saving
 rem   update_plans.bat 02 --set alt       -> the ALT raid: its own lineups + its own plans
 rem                                          (alt-view:/alt-edit: lines; main is untouched)
-rem   update_plans.bat 02 --raid mf       -> another RAID (Midnight Falls: 01 Belo'ren, 02 L'ura);
+rem   update_plans.bat 02 --raid mf       -> another RAID (Midnight Falls: 01 Belo'ren, 02 L'ura;
+rem                                          its own file midnightfalls_plans.txt);
 rem                                          combine with --set alt for its alt plan
 rem   update_plans.bat --help             -> full help of raidplan.py
 rem Undo (every save first backs up the plan as backup_<code>_rev<N>.json here):
@@ -25,7 +26,7 @@ rem   (add --dry-run to see what a restore would change without saving)
 rem Quote anything with spaces or <> ("Gina x Houdy", "Gina<->Houdy").
 rem Class/spec icons, border colors and name spelling follow the Roster tab
 rem (Main classa / Main role / optional Main spec). Plans are saved IN PLACE
-rem (edit keys come from venomabyss_plans.txt).
+rem (edit keys come from venomabyss_plans.txt; --raid mf reads midnightfalls_plans.txt).
 
 if "%~1"=="" (
     python -X utf8 raidplan.py --boss all
