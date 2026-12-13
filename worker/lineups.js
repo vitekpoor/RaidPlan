@@ -35,7 +35,7 @@ export const BOSSES = [
 // no "Plán ↗", the RaidPlan sync skips it).
 const BOSSES_MF = [
   ["01", "Belo'ren", "", "mf-1", ""],
-  ["02", "L'ura", "https://raidplan.io/plan/aj8sh59asrr6kc6k", "mf-2", "https://raidplan.io/plan/esqd39z64et5ccdx"],
+  ["02", "L'ura", "https://raidplan.io/plan/aj8sh59asrr6kc6k", "mf-2", "https://raidplan.io/plan/c36kcqg77hb6zwck"],
 ];
 // Raids: every lineup endpoint takes ?raid=<id> (PUT / sync: body.raid), default "va". Rows of the first raid keep their
 // old keys ("02", "alt-02"); other raids are prefixed with the raid id ("mf-02", "alt-mf-02").
