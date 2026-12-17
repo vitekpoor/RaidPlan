@@ -63,7 +63,9 @@ export async function loadLineups(env, set = "main", raid = RAIDS[0]) {
     try { slots = JSON.parse(r.slots || "[]"); } catch (e) { slots = []; }
     slots = slots.slice(0, LINEUP_SIZE).map((s) => String(s || ""));
     while (slots.length < LINEUP_SIZE) slots.push("");
-    const planView = set === "alt" ? (own && own.plan_view) || altPlan || "" : r.plan_view || plan;
+    // the plan links in BOSSES win: lineups.plan_view is only the copy written by the first save of the row, so a plan
+    // replaced in the code (alt plans moved to the account, 2026-12-17) must not stay shadowed by it
+    const planView = set === "alt" ? altPlan || (own && own.plan_view) || "" : plan || r.plan_view || "";
     return { no, name, planView, guideUrl: `${GUIDE_URL}#${anchor}`, date: r.date || "", slots, updatedAt: (own && own.updated_at) || (inherited ? null : r.updated_at) || null, ...(inherited ? { inherited: true } : {}) };
   });
 }
