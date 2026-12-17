@@ -40,7 +40,7 @@
 .form textarea { width: 100%; min-height: 14rem; font-size: 12.5px; font-family: Consolas, "Cascadia Mono", monospace; resize: vertical; margin-top: 8px; }
 .form .btn { margin-top: 12px; min-width: 180px; }
 .form .status { margin-top: 12px; font-weight: 600; min-height: 1.4em; white-space: pre-line; }
-.form .status.ok { color: var(--accent); } .form .status.err { color: var(--dps); }
+#abs-reason-dlg::backdrop { background: rgba(0,0,0,.7); } .form .status.ok { color: var(--accent); } .form .status.err { color: var(--dps); }
 .form .detected { color: var(--muted); font-size: 13.5px; margin-top: 8px; min-height: 1.3em; }
 .form .detected b { color: var(--ink-strong); } .form .detected .warn { color: var(--dps); }
 .how { background: var(--surface2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px 16px; font-size: 14px; margin-top: 22px; }
@@ -110,14 +110,21 @@
       <span class="seg"><label><input type="radio" name="abs-type" value="absent" checked> ✖ Nepřijdu</label><label><input type="radio" name="abs-type" value="late"> ⏰ Přijdu dýl</label></span>
       <label id="abs-time-wrap" hidden>V kolik dorazíš <input type="time" id="abs-time" step="300" style="width:auto"></label>
     </div>
-    <div class="row" id="abs-reason-wrap" hidden>
-      <label style="flex:1 1 100%">Důvod omluvenky <span id="abs-reason-why" style="font-weight:400"></span>
-        <input type="text" id="abs-reason" maxlength="300" placeholder="proč nemůžeš – pošle se spolu s omluvenkou na Discord" style="width:100%"></label>
-    </div>
     <button class="btn" id="abs-send" type="button">Odeslat</button>
     <div class="status" id="abs-status"></div>
-    <p class="steps" style="margin-top:14px">Hlásit jde jen dnešek a budoucí dny, nejvýš 62 dní najednou. Omluvenka méně než 8 hodin před začátkem raidu musí mít důvod – pošle se s ní na Discord. Špatný záznam smaže raid leader – po přihlášení (vpravo nahoře) přímo v přehledu níže.</p>
   </div>
+  <dialog id="abs-reason-dlg" style="background:var(--surface2,#1b1f1d);color:var(--ink,#eee);border:1px solid var(--line,#333);border-radius:12px;padding:22px 24px;max-width:min(30rem,92vw);width:100%">
+    <form id="abs-reason-form" class="form" style="margin:0;padding:0;border:0;background:none">
+      <h4 style="margin:0 0 8px">Raid začíná za chvíli vole co ti jebe, proč nepřijdeš?</h4>
+      <p id="abs-reason-raid" style="margin:0 0 12px;opacity:.75"></p>
+      <input type="text" id="abs-reason" maxlength="300" placeholder="důvod – pošle se s omluvenkou na Discord" autocomplete="off" style="width:100%;box-sizing:border-box">
+      <div class="status err" id="abs-reason-err" style="min-height:1.2em;margin:6px 0"></div>
+      <div style="display:flex;gap:10px;justify-content:flex-end">
+        <button class="btn-outline" id="abs-reason-cancel" type="button">Zrušit</button>
+        <button class="btn" type="submit">Odeslat omluvenku</button>
+      </div>
+    </form>
+  </dialog>
   <div class="overview" id="absview">
     <div class="heading-section"><h4><em>Přehled</em> absencí</h4></div>
     <div class="meta" id="abs-meta">Načítám…</div>
@@ -212,32 +219,35 @@
   document.querySelectorAll("input[name=abs-type]").forEach(function (r) {
     r.addEventListener("change", function () { var late = (document.querySelector("input[name=abs-type]:checked") || {}).value === "late"; $("#abs-time-wrap").hidden = !late; if (late) $("#abs-time").focus(); });
   });
-  // omluvenka méně než 8 h před začátkem raidu (podle Raid time) → povinný důvod; rozhoduje server (/api/absence/check, POST vrací needReason)
-  function showReason(raid) {
-    var on = !!raid; $("#abs-reason-wrap").hidden = !on;
-    if (on) $("#abs-reason-why").textContent = "– raid " + fmtDay(raid.date) + " začíná v " + raid.start + ", to je za méně než 8 hodin";
-  }
-  function checkReason() {
-    var from = $("#abs-from").value, to = $("#abs-to").value;
-    if (!from) return showReason(null);
-    fetch(API_BASE + "/api/absence/check?from=" + from + (to ? "&to=" + to : ""), { cache: "no-store" }).then(function (r) { return r.json(); })
-      .then(function (d) { if ($("#abs-from").value === from && $("#abs-to").value === to) showReason(d.needReason ? d.raid : null); }).catch(function () {});
-  }
-  $("#abs-from").addEventListener("change", checkReason); $("#abs-to").addEventListener("change", checkReason);
-  $("#abs-send").addEventListener("click", function () {
+  // omluvenka méně než 8 h před začátkem raidu (podle Raid time) → server vrátí needReason a vyskočí modal s povinným důvodem (jde do Discord zprávy)
+  var absDlg = $("#abs-reason-dlg");
+  function sendAbsence(reason) {
     var player = $("#abs-player").value, from = $("#abs-from").value, to = $("#abs-to").value, type = (document.querySelector("input[name=abs-type]:checked") || {}).value;
     var time = type === "late" ? $("#abs-time").value : "";
     if (!player) return absStatus(false, "⚠ Vyber hráče.");
     if (!from) return absStatus(false, "⚠ Vyber datum Od.");
     if (type === "late" && !time) return absStatus(false, "⚠ Napiš, v kolik dorazíš (např. 19:30).");
-    var reason = $("#abs-reason-wrap").hidden ? "" : $("#abs-reason").value.trim();
-    if (!$("#abs-reason-wrap").hidden && reason.length < 3) { $("#abs-reason").focus(); return absStatus(false, "⚠ Napiš důvod omluvenky – raid začíná za méně než 8 hodin."); }
     $("#abs-send").disabled = true; absStatus(true, "⏳ Odesílám…");
     postJson("/api/absence", { player: player, from: from, to: to || undefined, type: type, time: time || undefined, reason: reason || undefined }).then(function (res) {
+      if (!res.ok && res.needReason) {
+        absStatus(false, "");
+        $("#abs-reason-raid").textContent = res.raid ? "Raid " + fmtDay(res.raid.date) + " začíná v " + res.raid.start + "." : "";
+        $("#abs-reason-err").textContent = ""; $("#abs-reason").value = "";
+        if (absDlg.showModal) absDlg.showModal(); else absDlg.setAttribute("open", "");
+        $("#abs-reason").focus(); return;
+      }
       absStatus(!!res.ok, res.message || (res.ok ? "✔ Uloženo." : "⚠ " + (res.error || "chyba")));
-      if (res.ok) { try { localStorage.setItem("absPlayer", player); } catch (e) {} $("#abs-from").value = ""; $("#abs-to").value = ""; $("#abs-reason").value = ""; showReason(null); loadAbsence(); }
-      else if (res.needReason) { showReason(res.raid); $("#abs-reason").focus(); }
+      if (res.ok) { try { localStorage.setItem("absPlayer", player); } catch (e) {} $("#abs-from").value = ""; $("#abs-to").value = ""; loadAbsence(); }
     }).catch(function (err) { absStatus(false, "⚠ Chyba spojení: " + err.message); }).then(function () { $("#abs-send").disabled = false; });
+  }
+  function closeAbsDlg() { if (absDlg.close) absDlg.close(); else absDlg.removeAttribute("open"); }
+  $("#abs-send").addEventListener("click", function () { sendAbsence(""); });
+  $("#abs-reason-cancel").addEventListener("click", closeAbsDlg);
+  $("#abs-reason-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var reason = $("#abs-reason").value.trim();
+    if (reason.length < 3) { $("#abs-reason-err").textContent = "⚠ Napiš důvod."; $("#abs-reason").focus(); return; }
+    closeAbsDlg(); sendAbsence(reason);
   });
   function loadAbsence() {
     var to = new Date(today.getTime() + 60 * 86400000), toIso = to.toISOString().slice(0, 10);
