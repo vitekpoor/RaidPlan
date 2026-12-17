@@ -34,7 +34,7 @@ import migration0012 from "./migrations/0012_scout_faction.sql";
 import migration0013 from "./migrations/0013_roster_realm.sql";
 import { json, CORS, requireAuth, requireAdmin, adminLogin, splitSql } from "./lib.js";
 import { getRoster, getRosterCsv, putRoster } from "./roster.js";
-import { postAbsence, getAbsence, getAbsenceCsv, deleteAbsence, importAbsence } from "./absence.js";
+import { postAbsence, getAbsence, getAbsenceCsv, deleteAbsence, importAbsence, checkAbsence } from "./absence.js";
 import * as flopik from "./flopik.js";
 import { postAttendance, getAttendance, getAttendanceCsv, deleteAttendance, patchAttendance, esEndpoint } from "./attendance.js";
 import { getLineups, putLineups, getLineupsCsv } from "./lineups.js";
@@ -133,6 +133,7 @@ async function route(request, env, ctx, url) {
   // ---- absence (worker/absence.js)
   if (path === "/api/absence" && method === "POST") return postAbsence(request, env, ctx);
   if (path === "/api/absence" && method === "GET") return getAbsence(env, url);
+  if (path === "/api/absence/check" && method === "GET") return checkAbsence(env, url);
   if (path === "/api/absence.csv" && method === "GET") return getAbsenceCsv(env, url);
   if (path === "/api/absence" && method === "DELETE") return admin(() => deleteAbsence(env, url, ctx));
   if (path === "/api/absence/import" && method === "POST") return admin(() => importAbsence(request, env));

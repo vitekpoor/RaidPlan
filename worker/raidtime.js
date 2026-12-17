@@ -145,6 +145,36 @@ export async function putRaidtime(request, env) {
   return json({ ok: true, template, days: stmts.length });
 }
 
+// ---- short-notice absences: reported less than LATE_NOTICE_HOURS before the raid start → the form asks for a reason
+
+export const LATE_NOTICE_HOURS = 8;
+
+function pragueMinutes(d = new Date()) {
+  const p = {};
+  new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Prague", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(d).forEach((x) => { p[x.type] = Number(x.value); });
+  return (p.hour % 24) * 60 + p.minute;
+}
+
+/**
+ * First raid day (per the Raid time schedule: template + raid_days, cancelled days skipped) in from..to that starts in less
+ * than LATE_NOTICE_HOURS from now (or already started today) → { date, start, minutes }, else null. Only today and tomorrow can qualify.
+ */
+export async function lateNoticeDay(env, from, to) {
+  const today = todayPrague(), tomorrow = addDays(today, 1), now = pragueMinutes();
+  const first = from > today ? from : today, last = (to || from) < tomorrow ? (to || from) : tomorrow;
+  if (first > last) return null;
+  const [template, overrides] = await Promise.all([loadTemplate(env), loadOverrides(env, first, last)]);
+  for (let d = first; d <= last; d = addDays(d, 1)) {
+    if (!isRaidDay(d, template, overrides)) continue;
+    const ov = overrides.get(d), t = template.find((x) => x.wd === wdOf(d));
+    const start = (ov && ov.start) || (t && t.start) || "19:00";
+    const [h, m] = start.split(":").map(Number);
+    const minutes = (d === today ? 0 : 1440) + h * 60 + m - now;
+    if (minutes < LATE_NOTICE_HOURS * 60) return { date: d, start, minutes };
+  }
+  return null;
+}
+
 // ------------------------------------------------------------------ Discord text ----
 
 const TYPE_TEXT = { absent: "nepřijde", late: "přijde dýl" };
@@ -279,7 +309,7 @@ export async function status(env) {
 
 /**
  * Discord message after an absence changed – called from worker/absence.js via ctx.waitUntil.
- * change = { action: "new" | "removed", player, from, to, type, time, days }.
+ * change = { action: "new" | "removed", player, from, to, type, time, days, reason?, lateNotice?: { date, start } }.
  */
 export async function notifyAbsenceChange(env, change) {
   const rec = { at: nowIso(), action: change.action, player: change.player, from: change.from, to: change.to || change.from };
@@ -288,6 +318,8 @@ export async function notifyAbsenceChange(env, change) {
     const range = change.to && change.to !== change.from ? `${czDay(change.from)} – ${czDay(change.to)} (${change.days} ${change.days >= 5 ? "dní" : "dny"})` : czDay(change.from);
     if (change.action === "removed") head = `🗑️ **Omluvenka zrušena** · ${change.player} — ${range}`;
     else head = `🆕 **Nová omluvenka** · ${change.player} — ${TYPE_TEXT[change.type] || change.type}${change.time ? ` (od ${change.time})` : ""} — ${range}`;
+    // reason of a short-notice absence (worker/absence.js asks for it less than LATE_NOTICE_HOURS before the raid); no pings (mentions [])
+    if (change.action !== "removed" && change.reason) head += `\n${change.lateNotice ? `⚠️ **Méně než ${LATE_NOTICE_HOURS} h před raidem** (${czDay(change.lateNotice.date)} ${change.lateNotice.start}) · ` : ""}💬 **Důvod:** ${String(change.reason).replace(/\s+/g, " ")}`;
     const o = await overviewText(env, { anchor: change.from });
     rec.via = await send(env, head + "\n\n" + o.text, []);
     rec.ok = true;
