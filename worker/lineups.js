@@ -25,7 +25,7 @@ export const BOSSES = [
   ["02", "Sentinels", "https://raidplan.io/plan/xtxvjvkrhxhh2bfs", "boss-2", "https://raidplan.io/plan/u6bkc5vpvbsdy9gs"],
   ["03", "Vashnik", "https://raidplan.io/plan/q8pqzrw3vf5p3q6c", "boss-3", "https://raidplan.io/plan/222frqrjta5839t2"],
   ["04", "Explorers", "https://raidplan.io/plan/w22burzhsdzwbhf4", "boss-4", "https://raidplan.io/plan/q7ss7k6t8y56tddr"],
-  ["05", "Sszorak", "https://raidplan.io/plan/uaqafdx6g3bp6g79", "boss-5", "https://raidplan.io/plan/g6fz4r2zjqh8j63r"],
+  ["05", "Sszorak", "https://raidplan.io/plan/uaqafdx6g3bp6g79", "boss-5", "https://raidplan.io/plan/yykfv8chaf5u9sxw"],
   ["06", "Twin Fangs", "https://raidplan.io/plan/u7tdr98jetxpk3sd", "boss-6", "https://raidplan.io/plan/7xdquws5x7q76q4b"],
   ["07", "Coiled Altar", "https://raidplan.io/plan/v2p7xuwgtbauzh3k", "boss-7", "https://raidplan.io/plan/xhuyyjq8kcqgfrfx"],
   ["08", "Ula'tek", "https://raidplan.io/plan/v3u4qp9jugsdyzys", "boss-8", "https://raidplan.io/plan/xvey59udajcfk63x"],
