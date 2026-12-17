@@ -21,8 +21,8 @@ export const LINEUP_SIZE = 20;
 export const GUIDE_URL = "https://eternal-shadows.vitek-poor.workers.dev/raid";
 export const BOSSES = [
   // no, name, main plan, guide anchor, alt plan (clone made by raidplan.py --make-alt, 2026-12-07)
-  ["01", "Nek'zali", "https://raidplan.io/plan/egs7gyaq69pg7xhs", "boss-1", "https://raidplan.io/plan/4bh48f2yw9kuxjba"],
-  ["02", "Sentinels", "https://raidplan.io/plan/xtxvjvkrhxhh2bfs", "boss-2", "https://raidplan.io/plan/g99cx36z6fdyxc7k"],
+  ["01", "Nek'zali", "https://raidplan.io/plan/egs7gyaq69pg7xhs", "boss-1", "https://raidplan.io/plan/rsqqzksakse79tr7"],
+  ["02", "Sentinels", "https://raidplan.io/plan/xtxvjvkrhxhh2bfs", "boss-2", "https://raidplan.io/plan/u6bkc5vpvbsdy9gs"],
   ["03", "Vashnik", "https://raidplan.io/plan/q8pqzrw3vf5p3q6c", "boss-3", "https://raidplan.io/plan/222frqrjta5839t2"],
   ["04", "Explorers", "https://raidplan.io/plan/w22burzhsdzwbhf4", "boss-4", "https://raidplan.io/plan/q7ss7k6t8y56tddr"],
   ["05", "Sszorak", "https://raidplan.io/plan/uaqafdx6g3bp6g79", "boss-5", "https://raidplan.io/plan/g6fz4r2zjqh8j63r"],
