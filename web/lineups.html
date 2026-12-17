@@ -49,8 +49,11 @@
   .lu td.no { color: var(--muted); font-size: 10.5px; text-align: right; padding: 0 3px 0 0; }
   .lu td.slot { border-radius: 3px; color: #111; font-weight: 600; line-height: 1.4; }
   .lu td.slot.empty { background: rgba(255,255,255,.04); color: var(--muted); font-weight: 400; }
-  .lu td.slot.absent { background: #E06666 !important; text-decoration: line-through; }
-  .lu td.slot.late { background: #F6B26B !important; }
+  /* omluvenky: barva classy zůstává – nepřijde = přeškrtnuté + šrafování + červený rámeček, přijde dýl = čárkovaný rámeček + ⏰ */
+  .lu td.slot.absent { text-decoration: line-through; text-decoration-thickness: 2px; background-image: repeating-linear-gradient(135deg, rgba(0,0,0,.3) 0 4px, transparent 4px 9px) !important; outline: 2px solid #e02020; outline-offset: -2px; }
+  .lu td.slot.absent select { text-decoration: line-through; text-decoration-thickness: 2px; }
+  .lu td.slot.late { outline: 2px dashed #111; outline-offset: -2px; }
+  #page:not(.edit) .lu td.slot.late::before { content: "⏰ "; font-size: 10px; }
   .lu td.slot.unknown { background: #666 !important; color: #eee; }
   .lu td.slot.buyer { background: #3a3116; color: #f5c542; box-shadow: inset 0 0 0 1px #8a6d1a; }
   .lu td.slot.dup { color: #b00000 !important; }
@@ -62,7 +65,8 @@
   .edit .lu td.slot select, .edit .lu th input[type=date] { width: 100%; background: transparent; color: inherit; border: 0; border-bottom: 1px dashed rgba(0,0,0,.35); font: inherit; font-weight: 600; padding: 0; cursor: pointer; }
   .edit .lu td.slot.empty select { color: var(--muted); border-bottom-color: var(--line); }
   .edit .lu th input[type=date] { display: block; color: var(--ink); border-bottom-color: var(--line); font-weight: 400; font-size: 11px; width: 100%; margin-top: 1px; }
-  .lu select option { background: var(--surface2); color: var(--ink); }
+  .lu select option, .lu select optgroup { background: var(--surface2); color: var(--ink); font-weight: 600; }
+  .lu select optgroup { color: #e05050; font-style: normal; }
   .mini { background: transparent; border: 1px solid var(--line); color: var(--muted); border-radius: 4px; padding: 0 6px; cursor: pointer; font: inherit; font-size: 10.5px; margin-top: 2px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .mini:hover { color: var(--ink-strong); border-color: var(--accent); }
   .legend { color: var(--muted); font-size: 12px; margin-top: 8px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
@@ -134,7 +138,7 @@
 </div>
 
 <div class="wrap"><table class="lu" id="lu"><thead></thead><tbody></tbody></table></div>
-<div class="legend"><span><i style="background:#E06666"></i>nepřijde (omluvenka na datum bosse)</span><span><i style="background:#F6B26B"></i>přijde dýl</span><span><i style="background:#3a3116;box-shadow:inset 0 0 0 1px #8a6d1a"></i>kupec (boost)</span><span><i style="background:#666"></i>není v rosteru</span><span style="color:#e05050">červené jméno = dvakrát v sestavě</span></div>
+<div class="legend"><span><i style="background:#999 repeating-linear-gradient(135deg, rgba(0,0,0,.4) 0 3px, transparent 3px 6px);outline:2px solid #e02020;outline-offset:-2px"></i><s>nepřijde</s> (omluvenka na datum bosse, barva classy zůstává)</span><span><i style="background:#999;outline:2px dashed #111;outline-offset:-2px"></i>⏰ přijde dýl</span><span><i style="background:#3a3116;box-shadow:inset 0 0 0 1px #8a6d1a"></i>kupec (boost)</span><span><i style="background:#666"></i>není v rosteru</span><span style="color:#e05050">červené jméno = dvakrát v sestavě</span></div>
 <p class="hint" id="hint"></p>
 </div>
 </div>
@@ -297,17 +301,20 @@
       : "Sestavy čte tools/raidplan/raidplan.py --boss (přejmenování markerů v RaidPlan.io) a bot docházky na Discordu. Datum bosse určuje, čí omluvenky se v jeho sloupci ukážou.";
   }
   // jeden plochý seznam podle abecedy (roster i lavička dohromady); hráč s postavami více class je tam jednou za každou classu
+  // v dropdownu jsou jen hráči, kteří v sestavě bosse ještě nejsou (+ hráč tohoto slotu a jeho další postavy); jména v barvě classy;
+  // kdo má na datum bosse omluvenku "nepřijde", je až na konci ve skupině "Nepřijdou" a přeškrtnutý
   var optCache = null, optValues = null;
+  function strike(s) { return Array.from(String(s)).map(function (ch) { return ch + "\u0336"; }).join(""); }
   function optionsFor(sel, boss) {
     if (!optCache) {
       var items = [];
       state.roster.forEach(function (p) {
         var main = p.characters.filter(function (c) { return c.main; })[0] || p.characters[0] || {}, seen = {};
         var classes = p.characters.map(function (c) { return c.class || ""; }).filter(function (c) { var k = nk(c); if (!k || seen[k]) return false; seen[k] = true; return true; });
-        if (!classes.length) { items.push({ value: p.name, label: p.name, name: p.name, main: true }); return; }
+        if (!classes.length) { items.push({ value: p.name, label: p.name, name: p.name, main: true, cls: "" }); return; }
         classes.forEach(function (c) {
           var isMain = nk(c) === nk(main.class);
-          items.push({ value: slotValue(p.name, c, main.class), label: classes.length > 1 ? p.name + " (" + c + ")" : p.name, name: p.name, main: isMain });
+          items.push({ value: slotValue(p.name, c, main.class), label: classes.length > 1 ? p.name + " (" + c + ")" : p.name, name: p.name, main: isMain, cls: c });
         });
         // víc postav jedné classy (alt stejné classy jako main): každý takový alt má vlastní položku "Hráč (alt Postava)"
         var used = {};
@@ -315,22 +322,34 @@
           if (c === main || !c.name || !c.class) return;
           if (p.characters.filter(function (x) { return nk(x.class) === nk(c.class); }).length < 2) return;
           var v = slotValue(p.name, c.class, main.class, "", c.name); if (used[v]) return; used[v] = true;
-          items.push({ value: v, label: p.name + " (" + (classes.length > 1 ? c.class + " – " : "") + "alt " + (c.label || c.name) + ")", name: p.name, main: false });
+          items.push({ value: v, label: p.name + " (" + (classes.length > 1 ? c.class + " – " : "") + "alt " + (c.label || c.name) + ")", name: p.name, main: false, cls: c.class });
         });
       });
       items.sort(function (a, b) { return a.name.localeCompare(b.name, "cs") || (a.main ? -1 : b.main ? 1 : a.label.localeCompare(b.label, "cs")); });
       optValues = {}; items.forEach(function (it) { optValues[it.value] = true; });
-      optCache = items.map(function (it) { return '<option value="' + esc(it.value) + '">' + esc(it.label) + "</option>"; }).join("");
+      optCache = items;
     }
     // kupci: ti, co už v sestavě bosse jsou, + další volné číslo (vždy nahoře v seznamu)
     var used = (boss ? boss.slots : []).filter(isBuyer), top = used.length;
     used.forEach(function (s) { top = Math.max(top, +(/\d+/.exec(s) || [0])[0]); });
     var buyers = []; for (var bn = 1; bn <= Math.min(top + 1, state.size); bn++) buyers.push("Kupec " + bn);
     if (isBuyer(sel) && buyers.indexOf(sel) < 0) buyers.push(sel);
-    var html = buyers.map(function (v) { return '<option value="' + esc(v) + '">💰 ' + esc(v) + "</option>"; }).join("") + optCache, sp = splitSlot(sel), info = sel ? playerInfo(sel) : null;
+    var sp = splitSlot(sel), info = sel ? playerInfo(sel) : null, selName = nk(sp.name), date = boss && boss.date, taken = {};
     if (sp.spec) sel = info ? slotValue(sp.name, info.cls, info.mainCls, "", sp.char) : slotValue(sp.name, sp.cls, "", "", sp.char);   // option = slot without the spec
-    if (sel && !optValues[sel] && !isBuyer(sel)) html += '<option value="' + esc(sel) + '">' + esc(sel) + (info ? "" : " (mimo roster)") + "</option>";
-    return html.replace('value="' + esc(sel) + '"', 'value="' + esc(sel) + '" selected');
+    (boss ? boss.slots : []).forEach(function (s) { if (s) taken[isBuyer(s) ? s : nk(splitSlot(s).name)] = true; });
+    function opt(value, label, cls, title) {
+      var col = cls && CLASS_COLOR[cls.toLowerCase()];
+      return '<option value="' + esc(value) + '"' + (value === sel ? " selected" : "") + (col ? ' style="color:' + col + '"' : "") + (title ? ' title="' + esc(title) + '"' : "") + ">" + esc(label) + "</option>";
+    }
+    var html = buyers.filter(function (v) { return v === sel || !taken[v]; }).map(function (v) { return opt(v, "💰 " + v, ""); }).join(""), gone = "";
+    optCache.forEach(function (it) {
+      var k = nk(it.name); if (taken[k] && k !== selName) return;
+      var a = date ? state.abs[k + "|" + date] : null;
+      if (a === "absent") gone += opt(it.value, strike(it.label), it.cls, "nepřijde");
+      else html += opt(it.value, it.label + (a === "late" ? " ⏰" : ""), it.cls, a === "late" ? "přijde dýl" : "");
+    });
+    if (sel && !optValues[sel] && !isBuyer(sel)) html += opt(sel, sel + (info ? "" : " (mimo roster)"), info ? info.cls : "");
+    return html + (gone ? '<optgroup label="Nepřijdou">' + gone + "</optgroup>" : "");
   }
   // nadřazené datum → všem bossům; opačně (změna u bosse) se do něj nepropisuje
   $("#alldateInput").addEventListener("change", function () {
