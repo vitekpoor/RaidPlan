@@ -611,8 +611,8 @@
   /** outside edit mode: show the set that fits the lineup (returns true when it switched) */
   function autoHealSet() { var b = !state.edit && state.doc ? bestHealSet() : null; return b ? switchHealSet(b.id) : false; }
   function healSetLabel(x, best) {
-    var who = healRowsOf(x).map(function (r) { return r.player || (SPEC[r.spec] ? SPEC[r.spec].name.split(" ")[0] : r.spec); }).join(", ");
-    return healSetName(x) + (who ? " · " + who : " · bez healerů") + (best && best === x ? " ✓" : "");
+    // jen název setu (zadaný, jinak výchozí z class) – bez jmen hráčů
+    return healSetName(x) + (best && best === x ? " ✓" : "");
   }
   function renderHealSets() {
     var sets = healSets(), box = $("hsetBox"), sel = $("hset"), best = bestHealSet();
