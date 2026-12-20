@@ -22,7 +22,7 @@
   "jen healeři" v liště = na ose zůstanou jen řádky healerů (+ Boss) – ladění heal cooldownů. HEAL SETY (doc.healSets
   [{ id, name, rows? }], doc.healSet = aktivní id): pojmenované varianty VŠECH healerských řádků pro různá složení healerů (výměna
   jednoho healera posune cooldowny ostatních). Prázdný name = výchozí název z class healerů setu v pořadí řádků, např.
-  "PALA PRIEST SHAM DRUID" (healSetName); zadaný název ho nahradí. doc.rows drží vždy healery AKTIVNÍHO setu, ostatní sety mají řádky uložené ve svém
+  "PALA PRIEST RSHAMAN DRUID" (healSetName); zadaný název ho nahradí. doc.rows drží vždy healery AKTIVNÍHO setu, ostatní sety mají řádky uložené ve svém
   .rows – přepnutí je jen prohodí (switchHealSet), takže import / export / úpravy pracují dál s doc.rows. Při načtení, změně sestavy
   a otevření NSRT exportu se (mimo úpravy) vybere set, který nejlíp sedí na healery v sestavě bosse (bestHealSet: přiřazený hráč
   v sestavě +2, nepřiřazený řádek specu ze sestavy +1, řádek navíc −1); v dialogu exportu jde přepnout ručně.
@@ -570,8 +570,8 @@
     sortRows();
   }
   function healRowsOf(x) { return x.id === state.doc.healSet ? state.doc.rows.filter(isHeal) : x.rows || []; }
-  var CLS_SHORT = { paladin: "PALA", priest: "PRIEST", shaman: "SHAM", druid: "DRUID", monk: "MONK", evoker: "EVOKER" };
-  /** name of a set: the given one, else the classes of its healer rows in row order ("PALA PRIEST SHAM DRUID") */
+  var CLS_SHORT = { paladin: "PALA", priest: "PRIEST", shaman: "RSHAMAN", druid: "DRUID", monk: "MONK", evoker: "EVOKER" };
+  /** name of a set: the given one, else the classes of its healer rows in row order ("PALA PRIEST RSHAMAN DRUID") */
   function healSetName(x) {
     if (x.name) return x.name;
     var auto = healRowsOf(x).map(function (r) { var c = SPEC[r.spec].cls; return CLS_SHORT[c] || c.toUpperCase(); }).join(" ");
@@ -625,7 +625,7 @@
     if (!state.edit) return;
     var d = state.doc, fresh = !healSets().length;
     if (fresh) {
-      var first = prompt("Zatím tu žádný heal set není. Současné řádky healerů se stanou prvním setem – jak se má jmenovat? (prázdné = podle class healerů, např. PALA PRIEST SHAM DRUID)", "");
+      var first = prompt("Zatím tu žádný heal set není. Současné řádky healerů se stanou prvním setem – jak se má jmenovat? (prázdné = podle class healerů, např. PALA PRIEST RSHAMAN DRUID)", "");
       if (first == null) return;
       d.healSets = [{ id: 1, name: first.trim() }]; d.healSet = 1;
     }
