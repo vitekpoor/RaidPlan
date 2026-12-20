@@ -105,6 +105,7 @@
   .tl .ruler .cur.info { color: var(--ink-strong); border-color: var(--accent); background: var(--surface2); transform: none; z-index: 6; }
   .tl .ruler .cur { position: absolute; top: 2px; padding: 0 5px; font-size: 10.5px; font-weight: 700; color: var(--ink-strong); background: var(--surface); border: 1px solid var(--line); border-radius: 4px; transform: translateX(-50%); white-space: nowrap; display: none; }
   /* kurzor myši */
+  #evtip { position: fixed; z-index: 50; pointer-events: none; display: none; padding: 1px 6px; font-size: 11px; font-weight: 700; color: var(--ink-strong); background: var(--surface2); border: 1px solid var(--accent); border-radius: 4px; white-space: nowrap; }
   #cursor { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid rgba(255,255,255,.35); pointer-events: none; display: none; z-index: 2; }
   /* řádky */
   /* levý sloupec: řádek 1 = ikona + název specu + tlačítka (vpravo, nikdy se nezmenšují), řádek 2 = hráči · zdroj parse,
@@ -269,6 +270,7 @@
 
 <div id="bosschips" hidden></div>
 <div class="tlwrap" id="tlwrap"><div class="tl" id="tl"></div><div id="cursor"></div></div>
+<div id="evtip"></div>
 <div class="legend"><span><i style="background:#3fd68a;opacity:.85"></i>trvání efektu</span><span><i style="background:#3fd68a;opacity:.25"></i>cooldown</span><span><i style="background:none;border:1px solid var(--gold);height:4px"></i>zlatý rámeček = ručně posunutý / přidaný cast</span><span>zlatý obrys = má poznámku (najeď myší)</span></div>
 <p class="hint" id="edithint" hidden><b>Úpravy:</b> táhni ikonu po ose = posun v čase · klik na ikonu = čas, poznámka, smazat, duplikovat · klik do prázdného místa řádku = vyber schopnost a přidá se v tom čase · ＋ u řádku = totéž od 0:00 · ✕ u timeline = smazat timeline i její casty · ⟳ = jiný parse z lorrgs · ⧉ = duplikovat řádek (druhý hráč stejného specu) · hráč řádku se vybírá v druhém řádku levého sloupce.</p>
 
@@ -1028,9 +1030,15 @@
     var evEl = ev.target.closest(".ev");
     if (evEl && evEl.__ev) {
       var e = evEl.__ev, sp = state.doc.spells[e.id] || {};
-      showCursor(e.ts, true, (sp.name || e.id) + " · " + fmt(e.ts, true) + (sp.cooldown ? " · CD " + sp.cooldown + " s" : "") + (e.note ? " · " + e.note : ""));
+      // na ose jen čas (ať popisek nezakrývá pravítko), detail schopnosti pod myší
+      showCursor(e.ts, true);
+      var tip = $("evtip"); tip.textContent = (sp.name || e.id) + " · " + fmt(e.ts, true) + (sp.cooldown ? " · CD " + sp.cooldown + " s" : "") + (e.note ? " · " + e.note : "");
+      tip.style.display = "block";
+      tip.style.left = Math.max(4, Math.min(ev.clientX - tip.offsetWidth / 2, document.documentElement.clientWidth - tip.offsetWidth - 4)) + "px";
+      tip.style.top = (ev.clientY + 22) + "px";
       return;
     }
+    $("evtip").style.display = "none";
     var rect = trk.getBoundingClientRect(); showCursor((ev.clientX - rect.left) / state.pps * 1000, false);
   });
   $("tlwrap").addEventListener("mouseleave", hideCursor);
@@ -1039,7 +1047,7 @@
     c.style.display = "block"; c.style.left = (250 + x) + "px"; c.style.top = "0"; c.style.height = tl.offsetHeight + "px";
     if (lab) { lab.style.display = "block"; lab.style.left = x + "px"; lab.textContent = text || fmt(ms, strong); lab.classList.toggle("info", !!text); }
   }
-  function hideCursor() { $("cursor").style.display = "none"; var l = $("curlab"); if (l) l.style.display = "none"; }
+  function hideCursor() { $("cursor").style.display = "none"; $("evtip").style.display = "none"; var l = $("curlab"); if (l) l.style.display = "none"; }
 
   // popover: time / note / delete / duplicate
   function openPop(anchor, e, r) {
