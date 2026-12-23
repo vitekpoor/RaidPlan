@@ -77,6 +77,7 @@ Counting:
 
 ## Changelog
 
+- **2.5.1** – countdown line without the stopwatch icon.
 - **2.5.0** – *Preview* button instead of *Unlock anchor*: shows the selected sequence's alert in place, draggable.
 - **2.4.0** – left panel with icons: dungeon icons, boss portraits, ability icons, counts, tooltips.
 - **2.3.2** – Earth Elemental in the shaman ability menu.

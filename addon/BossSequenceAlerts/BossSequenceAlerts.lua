@@ -338,7 +338,7 @@ local function SetAlertText()
     if not baseMsg then return end
     local remaining = countdownTarget and (countdownTarget - GetTime())
     if remaining and remaining > 0 then
-        fs:SetText(("|T134376:0|t %.1fs\n%s"):format(remaining, baseMsg))
+        fs:SetText(("%.1fs\n%s"):format(remaining, baseMsg))
     else
         countdownTarget = nil
         fs:SetText(baseMsg)
@@ -725,7 +725,7 @@ function PreviewText()
         body = "|T134400:0|t Ability name\nCustom text\n|cff888888(nothing configured for this sequence yet)|r"
     end
     local lead = seq and tonumber(seq.lead) or 5
-    return ("|T134376:0|t %.1fs\n%s"):format(lead, body)
+    return ("%.1fs\n%s"):format(lead, body)
 end
 
 local function MakeEdit(parent, width, height)
