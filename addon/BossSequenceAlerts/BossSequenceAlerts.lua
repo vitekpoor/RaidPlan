@@ -154,6 +154,9 @@ local ABILITY_MENU = {
         { id = 104773, name = "Unending Resolve" },
         { id = 108416, name = "Dark Pact" },
     }},
+    { name = "Trinkets", color = "A335EE", abilities = {
+        { id = -270162, name = "Soulcoiler Ritual Vessel", icon = "Interface\\Icons\\inv_121_trinket_raid_ulatek_ritualvessel" },
+    }},
     { name = "Warrior", color = "C69B6D", abilities = {
         { id = 97462,  name = "Rallying Cry" },
         { id = 871,    name = "Shield Wall" },
@@ -164,21 +167,38 @@ local ABILITY_MENU = {
     }},
 }
 
-local ABILITY_NAMES = {}
+local ABILITY_NAMES, ABILITY_ICONS = {}, {}
 for _, class in ipairs(ABILITY_MENU) do
     for _, ab in ipairs(class.abilities) do
         ABILITY_NAMES[ab.id] = ab.name
+        ABILITY_ICONS[ab.id] = ab.icon
+        -- Items (negative ids): ask the client to cache name and icon.
+        if ab.id < 0 and C_Item and C_Item.RequestLoadItemDataByID then
+            C_Item.RequestLoadItemDataByID(-ab.id)
+        end
     end
 end
 
+-- An entry of a cast row is a spell id, or a negative number for an item
+-- (-itemID), e.g. an on-use trinket.
 local function SpellName(id)
-    local n = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+    local n
+    if id < 0 then
+        n = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(-id)
+        return n or ABILITY_NAMES[id] or ("Item " .. -id)
+    end
+    n = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
     return n or ABILITY_NAMES[id] or ("Spell " .. id)
 end
 
 local function SpellIcon(id)
-    local t = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)
-    return t or 134400 -- question mark
+    local t
+    if id < 0 then
+        t = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(-id)
+    else
+        t = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)
+    end
+    return t or ABILITY_ICONS[id] or 134400 -- question mark
 end
 
 -- Builds the alert line for cast n: selected ability icons + names, followed
@@ -188,7 +208,7 @@ local function BuildCastText(seq, n)
     local list = seq.abilities and seq.abilities[n]
     if list then
         for _, id in ipairs(list) do
-            parts[#parts + 1] = ("|T%d:0|t %s"):format(SpellIcon(id), SpellName(id))
+            parts[#parts + 1] = ("|T%s:0|t %s"):format(SpellIcon(id), SpellName(id))
         end
     end
     local custom = seq.texts and seq.texts[n]
@@ -1238,7 +1258,11 @@ local function RefreshRowIcons(i)
                 btn.icon:SetAllPoints()
                 btn:SetScript("OnEnter", function(self)
                     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                    GameTooltip:SetSpellByID(self.spellID)
+                    if self.spellID < 0 then
+                        GameTooltip:SetItemByID(-self.spellID)
+                    else
+                        GameTooltip:SetSpellByID(self.spellID)
+                    end
                     GameTooltip:AddLine("Click to remove", 1, 0.3, 0.3)
                     GameTooltip:Show()
                 end)
@@ -1276,7 +1300,7 @@ local function OpenAbilityMenu(anchorBtn)
         for _, class in ipairs(ABILITY_MENU) do
             local sub = rootDescription:CreateButton(("|cff%s%s|r"):format(class.color, class.name))
             for _, ab in ipairs(class.abilities) do
-                sub:CreateButton(("|T%d:16|t %s"):format(SpellIcon(ab.id), SpellName(ab.id)), function()
+                sub:CreateButton(("|T%s:16|t %s"):format(SpellIcon(ab.id), SpellName(ab.id)), function()
                     local seq = Current()
                     if not seq then return end
                     seq.abilities = seq.abilities or {}
