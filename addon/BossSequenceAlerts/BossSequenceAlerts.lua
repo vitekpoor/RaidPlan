@@ -1293,6 +1293,99 @@ local function OpenConfig()
     panel:Show()
 end
 
+local function ToggleConfig()
+    if panel:IsShown() then
+        Save()
+        panel:Hide()
+    else
+        OpenConfig()
+    end
+end
+
+-- ---------- Minimap button ----------
+-- Left click = editor, right click = unlock/lock the alert anchor,
+-- drag = move the button around the minimap rim.
+
+local MINIMAP_ICON = "Interface\\Icons\\INV_Misc_PocketWatch_01"
+local MINIMAP_GAP = 7 -- px between the minimap rim and the button centre
+local minimapBtn
+
+local function PlaceMinimapButton()
+    local a = math.rad(DB.minimapAngle or 200)
+    local x, y = math.cos(a), math.sin(a)
+    local rx = (Minimap:GetWidth() or 140) / 2 + MINIMAP_GAP
+    local ry = (Minimap:GetHeight() or 140) / 2 + MINIMAP_GAP
+    local shape = GetMinimapShape and GetMinimapShape() or "ROUND"
+    if shape == "ROUND" then
+        x, y = x * rx, y * ry
+    else
+        local q = math.max(math.abs(x), math.abs(y)) -- project onto the square edge
+        x, y = x / q * rx, y / q * ry
+    end
+    minimapBtn:ClearAllPoints()
+    minimapBtn:SetPoint("CENTER", Minimap, "CENTER", x, y)
+end
+
+local function CreateMinimapButton()
+    minimapBtn = CreateFrame("Button", ADDON .. "MinimapButton", Minimap)
+    minimapBtn:SetSize(31, 31)
+    minimapBtn:SetFrameStrata("MEDIUM")
+    minimapBtn:SetFrameLevel(8)
+    minimapBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    minimapBtn:RegisterForDrag("LeftButton")
+    minimapBtn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+
+    -- The ring in MiniMap-TrackingBorder is off-centre inside its 53x53
+    -- image; these offsets (same as LibDBIcon) put the icon inside the ring.
+    local icon = minimapBtn:CreateTexture(nil, "BACKGROUND")
+    icon:SetSize(18, 18)
+    icon:SetPoint("TOPLEFT", 6.5, -5.5)
+    icon:SetTexture(MINIMAP_ICON)
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+    local border = minimapBtn:CreateTexture(nil, "OVERLAY")
+    border:SetSize(53, 53)
+    border:SetPoint("TOPLEFT")
+    border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+
+    minimapBtn:SetScript("OnClick", function(_, button)
+        if button == "RightButton" then
+            SetAnchorMode(not anchorMode)
+            if not anchorMode then Print("Anchor locked.") end
+            if panel:IsShown() then RefreshStyleControls() end
+        else
+            ToggleConfig()
+        end
+    end)
+    minimapBtn:SetScript("OnDragStart", function(self)
+        self:SetScript("OnUpdate", function()
+            local mx, my = Minimap:GetCenter()
+            local cx, cy = GetCursorPosition()
+            local s = Minimap:GetEffectiveScale()
+            DB.minimapAngle = math.deg(math.atan2(cy / s - my, cx / s - mx))
+            PlaceMinimapButton()
+        end)
+    end)
+    minimapBtn:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+    minimapBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine("Boss Sequence Alerts")
+        GameTooltip:AddLine("Left click: open the editor", 0.7, 0.7, 0.7)
+        GameTooltip:AddLine("Right click: unlock / lock the alert anchor", 0.7, 0.7, 0.7)
+        GameTooltip:AddLine("Drag: move around the minimap", 0.7, 0.7, 0.7)
+        GameTooltip:Show()
+    end)
+    minimapBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+end
+
+-- Shows/hides the button according to DB.minimapHidden (created on first use).
+local function UpdateMinimapButton()
+    if not DB or not Minimap then return end
+    if not minimapBtn then CreateMinimapButton() end
+    PlaceMinimapButton() -- the minimap size may have changed (edit mode)
+    minimapBtn:SetShown(not DB.minimapHidden)
+end
+
 SLASH_BOSSSEQUENCEALERTS1 = "/bsa"
 SLASH_BOSSSEQUENCEALERTS2 = "/bossseq"
 SlashCmdList.BOSSSEQUENCEALERTS = function(msg)
@@ -1304,6 +1397,10 @@ SlashCmdList.BOSSSEQUENCEALERTS = function(msg)
         Print("Counters reset.")
     elseif msg == "hide" then
         Hide()
+    elseif msg == "minimap" then
+        DB.minimapHidden = not DB.minimapHidden or nil
+        UpdateMinimapButton()
+        Print(DB.minimapHidden and "Minimap button hidden (/bsa minimap shows it again)." or "Minimap button shown.")
     elseif msg == "anchor" or msg == "move" or msg == "unlock" then
         SetAnchorMode(true)
     elseif msg == "lock" then
@@ -1318,6 +1415,7 @@ SlashCmdList.BOSSSEQUENCEALERTS = function(msg)
         Print("/bsa anchor - unlock the alert text and drag it")
         Print("/bsa lock - lock the alert text in place")
         Print("/bsa test - test next text")
+        Print("/bsa minimap - show/hide the minimap button")
     end
 end
 
@@ -1342,6 +1440,7 @@ f:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     elseif event == "PLAYER_LOGIN" then
         InitDB()
         ApplyDisplaySettings()
+        UpdateMinimapButton()
         if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
             C_ChatInfo.RegisterAddonMessagePrefix(CHAT_PREFIX)
         end
@@ -1361,6 +1460,7 @@ f:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         end
     elseif event == "PLAYER_ENTERING_WORLD" then
         RegisterBigWigs()
+        UpdateMinimapButton() -- the minimap has its final size now
         inEncounter = false
         Reset()
     elseif event == "CHALLENGE_MODE_START" then

@@ -19,7 +19,9 @@ and are kept across updates.
 
 ## In game
 
-`/bsa` opens the editor (also `/bossseq`).
+`/bsa` opens the editor (also `/bossseq`), as does the pocket-watch button on the minimap rim:
+left click = editor, right click = unlock / lock the alert anchor, drag = move it along the rim,
+`/bsa minimap` hides / shows it.
 
 - **Left panel** – saved boss abilities ("sequences"). *New* offers Dungeon → Boss → Ability
   from the Encounter Journal (current tier) or a blank sequence; *Delete* removes the selected one.
@@ -33,7 +35,7 @@ and are kept across updates.
 
 The alert is a list (one ability per line) with a live countdown line on top.
 
-Commands: `/bsa`, `/bsa test`, `/bsa reset`, `/bsa hide`, `/bsa anchor`, `/bsa lock`.
+Commands: `/bsa`, `/bsa test`, `/bsa reset`, `/bsa hide`, `/bsa anchor`, `/bsa lock`, `/bsa minimap`.
 
 ## Matching
 
@@ -70,6 +72,7 @@ Counting:
 
 ## Changelog
 
+- **2.1.0** – minimap button (`/bsa minimap`).
 - **2.0.1** – toc: `LittleWigs` removed from `OptionalDeps`. It is load-on-demand, and an optional
   dependency made the client load it at login before BigWigs_Core, which broke LittleWigs.
 - **2.0.0** – moved into the RaidPlan repo; client 12.1.7: secret-value safe bar handling,
