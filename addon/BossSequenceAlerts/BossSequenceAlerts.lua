@@ -124,6 +124,7 @@ local ABILITY_MENU = {
         { id = 498,    name = "Divine Protection" },
         { id = 31850,  name = "Ardent Defender" },
         { id = 86659,  name = "Guardian of Ancient Kings" },
+        { id = 31884,  name = "Avenging Wrath" },
     }},
     { name = "Priest", color = "FFFFFF", abilities = {
         { id = 33206,  name = "Pain Suppression" },

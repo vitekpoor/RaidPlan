@@ -77,6 +77,7 @@ Counting:
 
 ## Changelog
 
+- **2.2.1** – Avenging Wrath in the paladin ability menu.
 - **2.2.0** – left panel is a tree: Mythic+ season dungeons → bosses → their sequences; sequences
   created for a boss are limited to that encounter.
 - **2.1.0** – minimap button (`/bsa minimap`).
