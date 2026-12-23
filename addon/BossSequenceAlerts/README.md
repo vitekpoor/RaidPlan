@@ -20,7 +20,7 @@ and are kept across updates.
 ## In game
 
 `/bsa` opens the editor (also `/bossseq`), as does the pocket-watch button on the minimap rim:
-left click = editor, right click = unlock / lock the alert anchor, drag = move it along the rim,
+left click = editor, right click = show / hide the alert preview, drag = move it along the rim,
 `/bsa minimap` hides / shows it.
 
 - **Left panel** – the dungeons of the current Mythic+ rotation. Click a dungeon to unfold its
@@ -33,7 +33,7 @@ left click = editor, right click = unlock / lock the alert anchor, drag = move i
 - **Name / Ability text match / Spell ID** – how a BigWigs bar is recognized, see *Matching*.
 - **Warn (s)** – how many seconds before the cast the alert appears. **Display sec** – how long
   it stays after the cast starts. **Enabled**, **Party msg** (see *Limits*).
-- **Text style** – font size, face, outline, color; *Unlock anchor* shows a draggable placeholder.
+- **Text style** – font size, face, outline, color; *Preview* shows the alert of the selected sequence (first configured cast, with a sample countdown) where it will appear; drag it to move the alert, press the button again to hide it.
 - **Cast rows 1–20** – per cast up to 8 abilities picked from the `+` menu (defensives and
   externals of all classes, shown as icon + name) and a free custom text.
 - **Test next** previews the next cast of the selected sequence, **Reset** clears the counters.
@@ -77,6 +77,7 @@ Counting:
 
 ## Changelog
 
+- **2.5.0** – *Preview* button instead of *Unlock anchor*: shows the selected sequence's alert in place, draggable.
 - **2.4.0** – left panel with icons: dungeon icons, boss portraits, ability icons, counts, tooltips.
 - **2.3.2** – Earth Elemental in the shaman ability menu.
 - **2.3.1** – *Trinkets* moved to the top of the ability menu; version shown in the window title.

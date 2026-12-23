@@ -319,6 +319,8 @@ anchorBg:SetAllPoints()
 anchorBg:SetColorTexture(0, 0, 0, 0.4)
 anchorBg:Hide()
 
+local UpdatePreview -- assigned below; refreshes the preview text while it is shown
+
 local function ApplyDisplaySettings()
     if not DB then return end
     local d = DB.display
@@ -326,6 +328,7 @@ local function ApplyDisplaySettings()
     display:SetPoint(d.point, UIParent, d.relPoint, d.x, d.y)
     fs:SetFont(d.font, d.fontSize, d.outline)
     fs:SetTextColor(d.r, d.g, d.b, 1)
+    UpdatePreview() -- the preview grows with the font
 end
 
 local baseMsg          -- ability list currently shown (without countdown line)
@@ -392,6 +395,16 @@ display:SetScript("OnUpdate", function(_, elapsed)
     SetAlertText()
 end)
 
+-- Preview / anchor mode: the alert of the selected sequence is shown at its
+-- place (as it will look in a fight) and can be dragged to move the anchor.
+local PreviewText -- assigned once the editor state exists
+
+function UpdatePreview()
+    if not anchorMode then return end
+    fs:SetText(PreviewText and PreviewText() or "Boss Sequence Alerts - drag to move")
+    display:SetHeight(math.max(60, fs:GetStringHeight() + 24))
+end
+
 local function SetAnchorMode(on)
     if on then
         if timers.hide then
@@ -401,13 +414,12 @@ local function SetAnchorMode(on)
         anchorMode = true
         baseMsg = nil
         countdownTarget = nil
-        fs:SetText("Boss Sequence Alerts - drag to move")
-        display:SetHeight(math.max(60, fs:GetStringHeight() + 24))
+        UpdatePreview()
         anchorBg:Show()
         display:EnableMouse(true)
         display:RegisterForDrag("LeftButton")
         display:Show()
-        Print("Anchor unlocked. Drag the text, then /bsa lock (or the config button) to lock it.")
+        Print("Preview shown. Drag it to move the alert; press Preview again (or /bsa lock) to hide it.")
     else
         anchorMode = false
         anchorBg:Hide()
@@ -696,6 +708,24 @@ local Save, Refresh -- assigned further down; list button handlers need them in 
 
 local function Current()
     return DB and DB.sequences[selected]
+end
+
+-- What the preview shows: the first configured cast of the selected
+-- sequence with a sample countdown line, exactly as the alert renders it.
+function PreviewText()
+    local seq = Current()
+    local body
+    if seq then
+        for n = 1, 20 do
+            body = BuildCastText(seq, n)
+            if body then break end
+        end
+    end
+    if not body then
+        body = "|T134400:0|t Ability name\nCustom text\n|cff888888(nothing configured for this sequence yet)|r"
+    end
+    local lead = seq and tonumber(seq.lead) or 5
+    return ("|T134376:0|t %.1fs\n%s"):format(lead, body)
 end
 
 local function MakeEdit(parent, width, height)
@@ -1241,7 +1271,7 @@ swatch:SetColorTexture(1, 0.82, 0)
 local anchorBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
 anchorBtn:SetSize(130, 26)
 anchorBtn:SetPoint("TOPLEFT", 764, -156)
-anchorBtn:SetText("Unlock anchor")
+anchorBtn:SetText("Preview")
 
 local function FontIndex()
     local d = DB and DB.display
@@ -1270,7 +1300,7 @@ local function RefreshStyleControls()
     fontBtn:SetText(FONTS[FontIndex()].name)
     outlineBtn:SetText(OUTLINES[OutlineIndex()].name)
     swatch:SetColorTexture(d.r, d.g, d.b)
-    anchorBtn:SetText(anchorMode and "Lock anchor" or "Unlock anchor")
+    anchorBtn:SetText(anchorMode and "Hide preview" or "Preview")
 end
 
 local function SaveFontSize()
@@ -1395,6 +1425,7 @@ local function RefreshRowIcons(i)
                         if #l == 0 then sq.abilities[self.cast] = nil end
                     end
                     RefreshRowIcons(self.cast)
+                    UpdatePreview()
                 end)
                 row.icons[s] = btn
             end
@@ -1432,6 +1463,7 @@ local function OpenAbilityMenu(anchorBtn)
                     end
                     list[#list + 1] = ab.id
                     RefreshRowIcons(cast)
+                    UpdatePreview()
                 end)
             end
         end
@@ -1504,6 +1536,7 @@ function Refresh()
     end
 
     RefreshStyleControls()
+    UpdatePreview()
 end
 
 function Save()
@@ -1526,6 +1559,7 @@ function Save()
 
     SaveFontSize()
     UpdateList()
+    UpdatePreview()
 
     Print("Saved " .. ((seq.name ~= "" and seq.name) or "sequence"))
 end
@@ -1687,7 +1721,7 @@ local function CreateMinimapButton()
     minimapBtn:SetScript("OnClick", function(_, button)
         if button == "RightButton" then
             SetAnchorMode(not anchorMode)
-            if not anchorMode then Print("Anchor locked.") end
+            
             if panel:IsShown() then RefreshStyleControls() end
         else
             ToggleConfig()
@@ -1707,7 +1741,7 @@ local function CreateMinimapButton()
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:AddLine("Boss Sequence Alerts")
         GameTooltip:AddLine("Left click: open the editor", 0.7, 0.7, 0.7)
-        GameTooltip:AddLine("Right click: unlock / lock the alert anchor", 0.7, 0.7, 0.7)
+        GameTooltip:AddLine("Right click: show / hide the alert preview", 0.7, 0.7, 0.7)
         GameTooltip:AddLine("Drag: move around the minimap", 0.7, 0.7, 0.7)
         GameTooltip:Show()
     end)
@@ -1741,15 +1775,15 @@ SlashCmdList.BOSSSEQUENCEALERTS = function(msg)
         SetAnchorMode(true)
     elseif msg == "lock" then
         SetAnchorMode(false)
-        Print("Anchor locked.")
+        Print("Preview hidden, alert position locked.")
     elseif msg == "test" then
         TestNext()
     else
         Print("/bsa - open config")
         Print("/bsa reset - reset sequence counters")
         Print("/bsa hide - hide alert")
-        Print("/bsa anchor - unlock the alert text and drag it")
-        Print("/bsa lock - lock the alert text in place")
+        Print("/bsa anchor - show the alert preview and drag it")
+        Print("/bsa lock - hide the preview")
         Print("/bsa test - test next text")
         Print("/bsa minimap - show/hide the minimap button")
     end
