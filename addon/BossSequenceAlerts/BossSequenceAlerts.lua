@@ -1,0 +1,1249 @@
+local ADDON = ...
+local floor = math.floor
+
+-- Set in InitDB() once ADDON_LOADED fires; SavedVariables are not available
+-- yet while this file is executing, so caching the global here would capture
+-- a throwaway table that WoW later replaces with the data loaded from disk.
+local DB
+
+local function Print(msg)
+    DEFAULT_CHAT_FRAME:AddMessage("|cff00ff98Boss Sequence Alerts|r: " .. tostring(msg))
+end
+
+local function DefaultSequence()
+    return {
+        name = "Vexamus - Arcane Orb",
+        match = "Arcane Orb",
+        spellID = 385981,
+        lead = 5,
+        duration = 2.5,
+        enabled = true,
+        texts = {
+            "Personals",
+            "Personals + Litany",
+            "Zephyr Conduit",
+            "Personals + Cocoon + Litany",
+            "AMZ",
+            "Personals + Litany",
+            "Personals",
+            "Zephyr Conduit + Litany",
+            "Personals + Cocoon",
+            "Personals + Darkness + Litany",
+            "Kill before - w/e we have",
+        },
+    }
+end
+
+local function InitDB()
+    if DB then return end
+    BossSequenceAlertsDB = BossSequenceAlertsDB or {}
+    DB = BossSequenceAlertsDB
+    DB.sequences = DB.sequences or {}
+    if #DB.sequences == 0 then
+        DB.sequences[1] = DefaultSequence()
+    end
+
+    DB.display = DB.display or {}
+    local d = DB.display
+    d.point = d.point or "CENTER"
+    d.relPoint = d.relPoint or "CENTER"
+    if d.x == nil then d.x = 0 end
+    if d.y == nil then d.y = 180 end
+    d.fontSize = d.fontSize or 32
+    d.font = d.font or "Fonts\\FRIZQT__.TTF"
+    if d.outline == nil then d.outline = "OUTLINE" end
+    d.r = d.r or 1
+    d.g = d.g or 0.82
+    d.b = d.b or 0
+end
+
+-- ---------- Ability database (externals / defensives per class) ----------
+
+local ABILITY_MENU = {
+    { name = "Death Knight", color = "C41E3A", abilities = {
+        { id = 51052,  name = "Anti-Magic Zone" },
+        { id = 48707,  name = "Anti-Magic Shell" },
+        { id = 48792,  name = "Icebound Fortitude" },
+        { id = 55233,  name = "Vampiric Blood" },
+        { id = 49039,  name = "Lichborne" },
+    }},
+    { name = "Demon Hunter", color = "A330C9", abilities = {
+        { id = 196718, name = "Darkness" },
+        { id = 198589, name = "Blur" },
+        { id = 196555, name = "Netherwalk" },
+    }},
+    { name = "Druid", color = "FF7C0A", abilities = {
+        { id = 102342, name = "Ironbark" },
+        { id = 740,    name = "Tranquility" },
+        { id = 197721, name = "Flourish" },
+        { id = 22812,  name = "Barkskin" },
+        { id = 61336,  name = "Survival Instincts" },
+    }},
+    { name = "Evoker", color = "33937F", abilities = {
+        { id = 374227, name = "Zephyr" },
+        { id = 357170, name = "Time Dilation" },
+        { id = 363534, name = "Rewind" },
+        { id = 359816, name = "Dream Flight" },
+        { id = 370960, name = "Emerald Communion" },
+        { id = 363916, name = "Obsidian Scales" },
+        { id = 374348, name = "Renewing Blaze" },
+    }},
+    { name = "Hunter", color = "AAD372", abilities = {
+        { id = 186265, name = "Aspect of the Turtle" },
+        { id = 264735, name = "Survival of the Fittest" },
+        { id = 109304, name = "Exhilaration" },
+    }},
+    { name = "Mage", color = "3FC7EB", abilities = {
+        { id = 45438,  name = "Ice Block" },
+        { id = 110959, name = "Greater Invisibility" },
+        { id = 342245, name = "Alter Time" },
+        { id = 414660, name = "Mass Barrier" },
+        { id = 55342,  name = "Mirror Image" },
+    }},
+    { name = "Monk", color = "00FF98", abilities = {
+        { id = 116849, name = "Life Cocoon" },
+        { id = 443028, name = "Celestial Conduit" },
+        { id = 325197, name = "Invoke Chi-Ji, the Red Crane" },
+        { id = 115310, name = "Revival" },
+        { id = 388615, name = "Restoral" },
+        { id = 115203, name = "Fortifying Brew" },
+        { id = 122783, name = "Diffuse Magic" },
+        { id = 122278, name = "Dampen Harm" },
+    }},
+    { name = "Paladin", color = "F48CBA", abilities = {
+        { id = 31821,  name = "Aura Mastery" },
+        { id = 6940,   name = "Blessing of Sacrifice" },
+        { id = 1022,   name = "Blessing of Protection" },
+        { id = 633,    name = "Lay on Hands" },
+        { id = 642,    name = "Divine Shield" },
+        { id = 498,    name = "Divine Protection" },
+        { id = 31850,  name = "Ardent Defender" },
+        { id = 86659,  name = "Guardian of Ancient Kings" },
+    }},
+    { name = "Priest", color = "FFFFFF", abilities = {
+        { id = 33206,  name = "Pain Suppression" },
+        { id = 47788,  name = "Guardian Spirit" },
+        { id = 62618,  name = "Power Word: Barrier" },
+        { id = 64843,  name = "Divine Hymn" },
+        { id = 265202, name = "Holy Word: Salvation" },
+        { id = 64901,  name = "Symbol of Hope" },
+        { id = 19236,  name = "Desperate Prayer" },
+        { id = 47585,  name = "Dispersion" },
+        { id = 15286,  name = "Vampiric Embrace" },
+    }},
+    { name = "Rogue", color = "FFF468", abilities = {
+        { id = 31224,  name = "Cloak of Shadows" },
+        { id = 5277,   name = "Evasion" },
+        { id = 1966,   name = "Feint" },
+    }},
+    { name = "Shaman", color = "0070DD", abilities = {
+        { id = 98008,  name = "Spirit Link Totem" },
+        { id = 207399, name = "Ancestral Protection Totem" },
+        { id = 108280, name = "Healing Tide Totem" },
+        { id = 114052, name = "Ascendance (Restoration)" },
+        { id = 198838, name = "Earthen Wall Totem" },
+        { id = 108271, name = "Astral Shift" },
+    }},
+    { name = "Warlock", color = "8788EE", abilities = {
+        { id = 104773, name = "Unending Resolve" },
+        { id = 108416, name = "Dark Pact" },
+    }},
+    { name = "Warrior", color = "C69B6D", abilities = {
+        { id = 97462,  name = "Rallying Cry" },
+        { id = 871,    name = "Shield Wall" },
+        { id = 23920,  name = "Spell Reflection" },
+        { id = 118038, name = "Die by the Sword" },
+        { id = 12975,  name = "Last Stand" },
+        { id = 190456, name = "Ignore Pain" },
+    }},
+}
+
+local ABILITY_NAMES = {}
+for _, class in ipairs(ABILITY_MENU) do
+    for _, ab in ipairs(class.abilities) do
+        ABILITY_NAMES[ab.id] = ab.name
+    end
+end
+
+local function SpellName(id)
+    local n = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+    return n or ABILITY_NAMES[id] or ("Spell " .. id)
+end
+
+local function SpellIcon(id)
+    local t = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)
+    return t or 134400 -- question mark
+end
+
+-- Builds the alert line for cast n: selected ability icons + names, followed
+-- by the row's custom text (also the fallback for pre-1.5 text-only data).
+local function BuildCastText(seq, n)
+    local parts = {}
+    local list = seq.abilities and seq.abilities[n]
+    if list then
+        for _, id in ipairs(list) do
+            parts[#parts + 1] = ("|T%d:0|t %s"):format(SpellIcon(id), SpellName(id))
+        end
+    end
+    local custom = seq.texts and seq.texts[n]
+    if custom and custom ~= "" then
+        parts[#parts + 1] = custom
+    end
+    if #parts == 0 then return nil end
+    -- One entry per line, listed top to bottom.
+    return table.concat(parts, "\n")
+end
+
+-- Plain-text lines for chat (texture escapes are not allowed in messages):
+-- one entry per ability, plus the row's custom text if any.
+local function BuildPlainLines(seq, n)
+    local lines = {}
+    local list = seq.abilities and seq.abilities[n]
+    if list then
+        for _, id in ipairs(list) do
+            lines[#lines + 1] = SpellName(id)
+        end
+    end
+    local custom = seq.texts and seq.texts[n]
+    if custom and custom ~= "" then
+        lines[#lines + 1] = custom
+    end
+    return lines
+end
+
+-- Automated SendChatMessage to party/raid is a protected action on modern
+-- clients (ADDON_ACTION_BLOCKED) - addons may only post real chat from a
+-- hardware event. So the announce prints locally and broadcasts over the
+-- addon message channel; party members running BSA see it in their chat.
+local CHAT_PREFIX = "BSAlerts"
+
+local function AnnounceChannel()
+    if IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then return "INSTANCE_CHAT" end
+    if IsInRaid() then return "RAID" end
+    if IsInGroup() then return "PARTY" end
+end
+
+local function Announce(seq, n, castTime)
+    if not seq.announce then return end
+    local lines = BuildPlainLines(seq, n)
+    if #lines == 0 then return end
+
+    local label = (seq.name and seq.name ~= "" and seq.name) or "Ability"
+    local remaining = castTime and (castTime - GetTime()) or 0
+    local header
+    if remaining > 0.5 then
+        header = ("%s in %ds:"):format(label, math.floor(remaining + 0.5))
+    else
+        header = ("%s:"):format(label)
+    end
+
+    local channel = AnnounceChannel()
+    local function send(msg)
+        Print(msg)
+        if channel and C_ChatInfo and C_ChatInfo.SendAddonMessage then
+            C_ChatInfo.SendAddonMessage(CHAT_PREFIX, msg, channel)
+        end
+    end
+
+    send(header)
+    for _, line in ipairs(lines) do
+        send(line)
+    end
+end
+
+local counts = {}
+local timers = {}
+local delayedTimers = {} -- pending "show after delay" timers, cancelled on Reset
+local lastMatch = {}     -- per-sequence GetTime of the last counted match
+local pendingShows = {}  -- per-sequence {timer, n} of a scheduled, not-yet-shown alert
+local inEncounter = false
+local anchorMode = false
+
+local display = CreateFrame("Frame", ADDON .. "Display", UIParent)
+display:SetSize(900, 180)
+display:SetPoint("CENTER", UIParent, "CENTER", 0, 180)
+display:SetFrameStrata("HIGH")
+display:Hide()
+
+local fs = display:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+fs:SetPoint("LEFT", 10, 0)
+fs:SetWidth(880)
+fs:SetJustifyH("LEFT")
+fs:SetSpacing(6)
+fs:SetShadowOffset(0, 0)
+fs:SetShadowColor(0, 0, 0, 0)
+
+display:SetMovable(true)
+display:SetClampedToScreen(true)
+
+local anchorBg = display:CreateTexture(nil, "BACKGROUND")
+anchorBg:SetAllPoints()
+anchorBg:SetColorTexture(0, 0, 0, 0.4)
+anchorBg:Hide()
+
+local function ApplyDisplaySettings()
+    if not DB then return end
+    local d = DB.display
+    display:ClearAllPoints()
+    display:SetPoint(d.point, UIParent, d.relPoint, d.x, d.y)
+    fs:SetFont(d.font, d.fontSize, d.outline)
+    fs:SetTextColor(d.r, d.g, d.b, 1)
+end
+
+local baseMsg          -- ability list currently shown (without countdown line)
+local countdownTarget  -- GetTime() of the expected cast start, nil once reached
+
+local function SetAlertText()
+    if not baseMsg then return end
+    local remaining = countdownTarget and (countdownTarget - GetTime())
+    if remaining and remaining > 0 then
+        fs:SetText(("|T134376:0|t %.1fs\n%s"):format(remaining, baseMsg))
+    else
+        countdownTarget = nil
+        fs:SetText(baseMsg)
+    end
+    -- Grow the frame with the list so multi-line alerts stay inside it.
+    display:SetHeight(math.max(60, fs:GetStringHeight() + 24))
+end
+
+local function Hide()
+    if anchorMode then return end
+    baseMsg = nil
+    countdownTarget = nil
+    display:Hide()
+    if timers.hide then
+        timers.hide:Cancel()
+        timers.hide = nil
+    end
+end
+
+local function Show(msg, duration, castTime)
+    if anchorMode then return end
+    if not msg or msg == "" then return end
+    duration = tonumber(duration) or 2.5
+    if duration <= 0 then duration = 2.5 end
+    if timers.hide then timers.hide:Cancel() end
+
+    baseMsg = msg
+    countdownTarget = castTime
+    SetAlertText()
+    display:Show()
+
+    -- Display time counts from the ability's cast start: stay up for the
+    -- remaining countdown, then `duration` seconds after the cast begins.
+    local hideAfter = duration
+    if castTime then
+        local untilCast = castTime - GetTime()
+        if untilCast > 0 then hideAfter = untilCast + duration end
+    end
+    timers.hide = C_Timer.NewTimer(hideAfter, function()
+        baseMsg = nil
+        countdownTarget = nil
+        display:Hide()
+        timers.hide = nil
+    end)
+end
+
+local countdownAcc = 0
+display:SetScript("OnUpdate", function(_, elapsed)
+    -- Only ticks while the frame is shown and a countdown is active.
+    if not countdownTarget or anchorMode then return end
+    countdownAcc = countdownAcc + elapsed
+    if countdownAcc < 0.1 then return end
+    countdownAcc = 0
+    SetAlertText()
+end)
+
+local function SetAnchorMode(on)
+    if on then
+        if timers.hide then
+            timers.hide:Cancel()
+            timers.hide = nil
+        end
+        anchorMode = true
+        baseMsg = nil
+        countdownTarget = nil
+        fs:SetText("Boss Sequence Alerts - drag to move")
+        display:SetHeight(math.max(60, fs:GetStringHeight() + 24))
+        anchorBg:Show()
+        display:EnableMouse(true)
+        display:RegisterForDrag("LeftButton")
+        display:Show()
+        Print("Anchor unlocked. Drag the text, then /bsa lock (or the config button) to lock it.")
+    else
+        anchorMode = false
+        anchorBg:Hide()
+        display:EnableMouse(false)
+        display:Hide()
+    end
+end
+
+display:SetScript("OnDragStart", function(self)
+    if anchorMode then self:StartMoving() end
+end)
+
+display:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    local point, _, relPoint, x, y = self:GetPoint(1)
+    if DB and point then
+        local d = DB.display
+        d.point, d.relPoint = point, relPoint
+        d.x, d.y = floor(x + 0.5), floor(y + 0.5)
+    end
+end)
+
+local function Reset()
+    wipe(counts)
+    wipe(lastMatch)
+    wipe(pendingShows)
+    -- Cancel pending delayed alerts so a queued text can't pop up after a
+    -- wipe/kill (Cancel on an already-fired timer is a safe no-op).
+    for i = #delayedTimers, 1, -1 do
+        delayedTimers[i]:Cancel()
+        delayedTimers[i] = nil
+    end
+    Hide()
+end
+
+local function Number(x)
+    if type(x) == "number" then return x end
+    if type(x) == "string" then
+        return tonumber(x:match("%d+"))
+    end
+end
+
+local function Matches(seq, key, message)
+    if seq.spellID and seq.spellID ~= 0 then
+        local k = Number(key)
+        if k and k == tonumber(seq.spellID) then return true end
+    end
+
+    local wanted = seq.match
+    if wanted and wanted ~= "" then
+        local w = string.lower(tostring(wanted))
+        if key and string.find(string.lower(tostring(key)), w, 1, true) then return true end
+        if message and string.find(string.lower(tostring(message)), w, 1, true) then return true end
+    end
+    return false
+end
+
+-- BigWigs starts a countdown bar for each upcoming boss ability; hooking the
+-- bar (instead of the cast message) lets us alert BEFORE the ability happens:
+-- the alert fires seq.lead seconds before the bar expires.
+local function OnBigWigsStartBar(_, module, key, text, barDuration)
+    -- In Mythic+ LittleWigs also runs bars for trash packs; only count
+    -- bars while a boss encounter is actually in progress.
+    if not DB or not inEncounter then return end
+    -- Ignore cast-time bars ("<Ability>") that start when the cast begins;
+    -- we only want the countdown-to-next-cast bars.
+    if type(text) == "string" and text:find("^<") then return end
+    local now = GetTime()
+    for index, seq in ipairs(DB.sequences) do
+        if seq.enabled ~= false and Matches(seq, key, text) then
+            local n
+            local pending = pendingShows[index]
+            if pending then
+                -- A bar for this cast is already scheduled and the alert has
+                -- not shown yet: the boss delayed the ability and BigWigs
+                -- restarted the bar. Re-time the SAME cast, don't count a new one.
+                pending.timer:Cancel()
+                pendingShows[index] = nil
+                n = pending.n
+                lastMatch[index] = now
+            elseif not lastMatch[index] or (now - lastMatch[index]) > 1 then
+                -- Guard against the same bar being announced twice at the
+                -- same moment so the sequence doesn't skip ahead.
+                lastMatch[index] = now
+                counts[index] = (counts[index] or 0) + 1
+                n = counts[index]
+            end
+
+            if n then
+                local msg = BuildCastText(seq, n)
+                local lead = tonumber(seq.lead) or 5
+                local duration = tonumber(seq.duration) or 2.5
+                local bar = tonumber(barDuration) or 0
+                local castTime = now + bar -- when the ability is expected to go off
+                local wait = bar - lead
+                if wait > 0 then
+                    -- Schedule even when this cast has no text configured, so
+                    -- a bar restart is still recognized as the same cast.
+                    local t = C_Timer.NewTimer(wait, function()
+                        pendingShows[index] = nil
+                        if msg and msg ~= "" then
+                            Show(msg, duration, castTime)
+                            Announce(seq, n, castTime)
+                        end
+                    end)
+                    pendingShows[index] = { timer = t, n = n }
+                    delayedTimers[#delayedTimers + 1] = t
+                elseif msg and msg ~= "" then
+                    -- Bar is already inside the warn window; show now.
+                    Show(msg, duration, bar > 0 and castTime or nil)
+                    Announce(seq, n, bar > 0 and castTime or nil)
+                end
+            end
+        end
+    end
+end
+
+local registered = false
+local handler = {} -- callback owner table for CallbackHandler registration
+
+local function RegisterBigWigs()
+    if registered then return true end
+
+    -- BigWigs core is load-on-demand (it loads when you enter an instance),
+    -- so the BigWigs global does not exist at login. BigWigsLoader is always
+    -- loaded and relays BigWigs callbacks, making it the reliable hook for M+.
+    if BigWigsLoader and type(BigWigsLoader.RegisterMessage) == "function" then
+        BigWigsLoader.RegisterMessage(handler, "BigWigs_StartBar", OnBigWigsStartBar)
+        registered = true
+        return true
+    end
+
+    if BigWigs and type(BigWigs.RegisterMessage) == "function" then
+        BigWigs:RegisterMessage(ADDON, "BigWigs_StartBar", OnBigWigsStartBar)
+        registered = true
+        return true
+    end
+
+    return false
+end
+
+-- ---------- Config UI ----------
+
+local panel = CreateFrame("Frame", ADDON .. "Config", UIParent, "BackdropTemplate")
+panel:SetSize(1000, 620)
+panel:SetPoint("CENTER")
+panel:SetFrameStrata("DIALOG")
+panel:SetBackdrop({
+    bgFile = "Interface/DialogFrame/UI-DialogBox-Background",
+    edgeFile = "Interface/DialogFrame/UI-DialogBox-Border",
+    tile = true, tileSize = 32, edgeSize = 32,
+    insets = {left=8, right=8, top=8, bottom=8}
+})
+panel:Hide()
+
+panel:SetMovable(true)
+panel:SetClampedToScreen(true)
+panel:EnableMouse(true)
+panel:RegisterForDrag("LeftButton")
+panel:SetScript("OnDragStart", panel.StartMoving)
+panel:SetScript("OnDragStop", panel.StopMovingOrSizing)
+
+local title = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+title:SetPoint("TOP", 0, -18)
+title:SetText("Boss Sequence Alerts")
+
+local sub = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+sub:SetPoint("TOP", 0, -48)
+sub:SetText("Configure the same ability to show different text on each cast.")
+
+local rows = {}
+local selected = 1
+local Save, Refresh -- assigned further down; list button handlers need them in scope
+
+local function Current()
+    return DB and DB.sequences[selected]
+end
+
+local function MakeEdit(parent, width, height)
+    local e = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
+    e:SetSize(width, height)
+    e:SetAutoFocus(false)
+    e:SetFontObject(GameFontHighlight)
+    e:SetTextInsets(5,5,0,0)
+    return e
+end
+
+-- ---------- Left panel: saved boss abilities ----------
+
+local listLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+listLabel:SetPoint("TOPLEFT", 24, -70)
+listLabel:SetText("Boss abilities")
+
+local listBg = CreateFrame("Frame", nil, panel, "BackdropTemplate")
+listBg:SetPoint("TOPLEFT", 18, -88)
+listBg:SetSize(226, 444)
+listBg:SetBackdrop({
+    bgFile = "Interface/ChatFrame/ChatFrameBackground",
+    edgeFile = "Interface/Tooltips/UI-Tooltip-Border",
+    tile = true, tileSize = 16, edgeSize = 12,
+    insets = {left=3, right=3, top=3, bottom=3}
+})
+listBg:SetBackdropColor(0, 0, 0, 0.4)
+
+local listScroll = CreateFrame("ScrollFrame", nil, listBg, "UIPanelScrollFrameTemplate")
+listScroll:SetPoint("TOPLEFT", 6, -6)
+listScroll:SetPoint("BOTTOMRIGHT", -26, 6)
+
+local listContent = CreateFrame("Frame", nil, listScroll)
+listContent:SetSize(190, 10)
+listScroll:SetScrollChild(listContent)
+
+local listButtons = {}
+
+local function GetListButton(i)
+    local b = listButtons[i]
+    if not b then
+        b = CreateFrame("Button", nil, listContent)
+        b:SetSize(190, 24)
+        b:SetPoint("TOPLEFT", 0, -(i-1)*26)
+
+        b.sel = b:CreateTexture(nil, "BACKGROUND")
+        b.sel:SetAllPoints()
+        b.sel:SetColorTexture(1, 0.82, 0, 0.25)
+
+        local hl = b:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(1, 1, 1, 0.1)
+
+        b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        b.text:SetPoint("LEFT", 6, 0)
+        b.text:SetPoint("RIGHT", -4, 0)
+        b.text:SetJustifyH("LEFT")
+        b.text:SetWordWrap(false)
+
+        b:SetScript("OnClick", function(self)
+            Save()
+            selected = self.index
+            Refresh()
+        end)
+        listButtons[i] = b
+    end
+    return b
+end
+
+local function UpdateList()
+    if not DB then return end
+    for i, seq in ipairs(DB.sequences) do
+        local b = GetListButton(i)
+        b.index = i
+        local name = seq.name
+        if not name or name == "" then name = "Sequence " .. i end
+        if seq.enabled == false then
+            b.text:SetText("|cff888888" .. name .. " (off)|r")
+        else
+            b.text:SetText(name)
+        end
+        b.sel:SetShown(i == selected)
+        b:Show()
+    end
+    for i = #DB.sequences + 1, #listButtons do
+        listButtons[i]:Hide()
+    end
+    listContent:SetHeight(math.max(#DB.sequences * 26, 10))
+end
+
+local addBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+addBtn:SetSize(108, 26)
+addBtn:SetPoint("TOPLEFT", listBg, "BOTTOMLEFT", 0, -8)
+addBtn:SetText("New")
+
+local delBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+delBtn:SetSize(108, 26)
+delBtn:SetPoint("LEFT", addBtn, "RIGHT", 10, 0)
+delBtn:SetText("Delete")
+
+-- ---------- Editor (right side) ----------
+
+local nameLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+nameLabel:SetPoint("TOPLEFT", 260, -82)
+nameLabel:SetText("Name")
+
+local nameEdit = MakeEdit(panel, 250, 28)
+nameEdit:SetPoint("TOPLEFT", 330, -76)
+
+local matchLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+matchLabel:SetPoint("TOPLEFT", 595, -82)
+matchLabel:SetText("Ability text match")
+
+local matchEdit = MakeEdit(panel, 250, 28)
+matchEdit:SetPoint("TOPLEFT", 710, -76)
+
+local idLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+idLabel:SetPoint("TOPLEFT", 260, -122)
+idLabel:SetText("Spell ID")
+
+local idEdit = MakeEdit(panel, 100, 28)
+idEdit:SetPoint("TOPLEFT", 330, -116)
+
+local delayLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+delayLabel:SetPoint("TOPLEFT", 445, -122)
+delayLabel:SetText("Warn (s)")
+
+local delayEdit = MakeEdit(panel, 60, 28)
+delayEdit:SetPoint("TOPLEFT", 495, -116)
+
+local durLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+durLabel:SetPoint("TOPLEFT", 570, -122)
+durLabel:SetText("Display sec")
+
+local durEdit = MakeEdit(panel, 60, 28)
+durEdit:SetPoint("TOPLEFT", 650, -116)
+
+local enabled = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+enabled:SetPoint("TOPLEFT", 725, -117)
+local enabledText = enabled:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+enabledText:SetPoint("LEFT", enabled, "RIGHT", 2, 0)
+enabledText:SetText("Enabled")
+
+local announce = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+announce:SetPoint("TOPLEFT", 835, -117)
+local announceText = announce:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+announceText:SetPoint("LEFT", announce, "RIGHT", 2, 0)
+announceText:SetText("Party msg")
+
+-- Apply immediately so it works even if the user never presses Save.
+announce:SetScript("OnClick", function(self)
+    local seq = Current()
+    if seq then
+        seq.announce = self:GetChecked() and true or nil
+    end
+end)
+
+-- ---------- Text style / anchor controls ----------
+
+local FONTS = {
+    { name = "Friz Quadrata", path = "Fonts\\FRIZQT__.TTF" },
+    { name = "Arial Narrow",  path = "Fonts\\ARIALN.TTF" },
+    { name = "Skurri",        path = "Fonts\\SKURRI.TTF" },
+    { name = "Morpheus",      path = "Fonts\\MORPHEUS.TTF" },
+}
+
+local OUTLINES = {
+    { name = "No outline", flags = "" },
+    { name = "Outline",    flags = "OUTLINE" },
+    { name = "Thick",      flags = "THICKOUTLINE" },
+}
+
+local styleLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+styleLabel:SetPoint("TOPLEFT", 260, -162)
+styleLabel:SetText("Text style")
+
+local sizeEdit = MakeEdit(panel, 50, 28)
+sizeEdit:SetPoint("TOPLEFT", 330, -156)
+sizeEdit:SetNumeric(true)
+
+local fontBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+fontBtn:SetSize(150, 26)
+fontBtn:SetPoint("TOPLEFT", 390, -156)
+
+local outlineBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+outlineBtn:SetSize(110, 26)
+outlineBtn:SetPoint("TOPLEFT", 548, -156)
+
+local colorBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+colorBtn:SetSize(90, 26)
+colorBtn:SetPoint("TOPLEFT", 666, -156)
+colorBtn:SetText("Color")
+
+local swatch = colorBtn:CreateTexture(nil, "OVERLAY")
+swatch:SetSize(14, 14)
+swatch:SetPoint("LEFT", 8, 0)
+swatch:SetColorTexture(1, 0.82, 0)
+
+local anchorBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+anchorBtn:SetSize(130, 26)
+anchorBtn:SetPoint("TOPLEFT", 764, -156)
+anchorBtn:SetText("Unlock anchor")
+
+local function FontIndex()
+    local d = DB and DB.display
+    if d then
+        for i, f in ipairs(FONTS) do
+            if f.path == d.font then return i end
+        end
+    end
+    return 1
+end
+
+local function OutlineIndex()
+    local d = DB and DB.display
+    if d then
+        for i, o in ipairs(OUTLINES) do
+            if o.flags == d.outline then return i end
+        end
+    end
+    return 2
+end
+
+local function RefreshStyleControls()
+    local d = DB and DB.display
+    if not d then return end
+    sizeEdit:SetText(tostring(d.fontSize))
+    fontBtn:SetText(FONTS[FontIndex()].name)
+    outlineBtn:SetText(OUTLINES[OutlineIndex()].name)
+    swatch:SetColorTexture(d.r, d.g, d.b)
+    anchorBtn:SetText(anchorMode and "Lock anchor" or "Unlock anchor")
+end
+
+local function SaveFontSize()
+    local d = DB and DB.display
+    if not d then return end
+    local n = tonumber(sizeEdit:GetText())
+    if n then
+        d.fontSize = math.max(8, math.min(128, floor(n)))
+    end
+    sizeEdit:SetText(tostring(d.fontSize))
+    ApplyDisplaySettings()
+end
+
+sizeEdit:SetScript("OnEnterPressed", function(self)
+    SaveFontSize()
+    self:ClearFocus()
+end)
+sizeEdit:SetScript("OnEditFocusLost", SaveFontSize)
+
+fontBtn:SetScript("OnClick", function()
+    local i = FontIndex() + 1
+    if i > #FONTS then i = 1 end
+    DB.display.font = FONTS[i].path
+    ApplyDisplaySettings()
+    RefreshStyleControls()
+end)
+
+outlineBtn:SetScript("OnClick", function()
+    local i = OutlineIndex() + 1
+    if i > #OUTLINES then i = 1 end
+    DB.display.outline = OUTLINES[i].flags
+    ApplyDisplaySettings()
+    RefreshStyleControls()
+end)
+
+colorBtn:SetScript("OnClick", function()
+    local d = DB.display
+    local function apply(r, g, b)
+        d.r, d.g, d.b = r, g, b
+        ApplyDisplaySettings()
+        RefreshStyleControls()
+    end
+    local info = {
+        r = d.r, g = d.g, b = d.b,
+        swatchFunc = function()
+            apply(ColorPickerFrame:GetColorRGB())
+        end,
+        cancelFunc = function(prev)
+            if prev then apply(prev.r, prev.g, prev.b) end
+        end,
+    }
+    if ColorPickerFrame.SetupColorPickerAndShow then
+        ColorPickerFrame:SetupColorPickerAndShow(info)
+    else
+        -- Pre-10.2.5 color picker API.
+        ColorPickerFrame.func = info.swatchFunc
+        ColorPickerFrame.cancelFunc = info.cancelFunc
+        ColorPickerFrame.previousValues = { r = d.r, g = d.g, b = d.b }
+        ColorPickerFrame:SetColorRGB(d.r, d.g, d.b)
+        ColorPickerFrame:Show()
+    end
+end)
+
+anchorBtn:SetScript("OnClick", function()
+    SetAnchorMode(not anchorMode)
+    RefreshStyleControls()
+end)
+
+-- ---------- Per-cast text rows ----------
+
+local rowsLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+rowsLabel:SetPoint("TOPLEFT", 260, -196)
+rowsLabel:SetText("Cast #   Abilities (click an icon to remove)                                              Custom text")
+
+local scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
+scroll:SetPoint("TOPLEFT", 258, -218)
+scroll:SetSize(690, 310)
+
+local content = CreateFrame("Frame", nil, scroll)
+content:SetSize(660, 600)
+scroll:SetScrollChild(content)
+
+local MAX_ABILITIES_PER_CAST = 8
+
+local function RefreshRowIcons(i)
+    local row = rows[i]
+    if not row then return end
+    local seq = Current()
+    local list = seq and seq.abilities and seq.abilities[i]
+    local shown = list and #list or 0
+
+    for s = 1, math.max(shown, #row.icons) do
+        local btn = row.icons[s]
+        if s <= shown then
+            if not btn then
+                btn = CreateFrame("Button", nil, content)
+                btn:SetSize(24, 24)
+                btn:SetPoint("TOPLEFT", 92 + (s-1)*28, -(i-1)*30 - 2)
+                btn.icon = btn:CreateTexture(nil, "ARTWORK")
+                btn.icon:SetAllPoints()
+                btn:SetScript("OnEnter", function(self)
+                    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                    GameTooltip:SetSpellByID(self.spellID)
+                    GameTooltip:AddLine("Click to remove", 1, 0.3, 0.3)
+                    GameTooltip:Show()
+                end)
+                btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+                btn:SetScript("OnClick", function(self)
+                    local sq = Current()
+                    local l = sq and sq.abilities and sq.abilities[self.cast]
+                    if l then
+                        table.remove(l, self.slot)
+                        if #l == 0 then sq.abilities[self.cast] = nil end
+                    end
+                    RefreshRowIcons(self.cast)
+                end)
+                row.icons[s] = btn
+            end
+            btn.cast = i
+            btn.slot = s
+            btn.spellID = list[s]
+            btn.icon:SetTexture(SpellIcon(list[s]))
+            btn:Show()
+        elseif btn then
+            btn:Hide()
+        end
+    end
+end
+
+local function OpenAbilityMenu(anchorBtn)
+    if not (MenuUtil and MenuUtil.CreateContextMenu) then
+        Print("This WoW client is missing the modern menu API; use the custom text field instead.")
+        return
+    end
+    local cast = anchorBtn.cast
+    MenuUtil.CreateContextMenu(anchorBtn, function(_, rootDescription)
+        rootDescription:CreateTitle("Add ability for cast " .. cast)
+        for _, class in ipairs(ABILITY_MENU) do
+            local sub = rootDescription:CreateButton(("|cff%s%s|r"):format(class.color, class.name))
+            for _, ab in ipairs(class.abilities) do
+                sub:CreateButton(("|T%d:16|t %s"):format(SpellIcon(ab.id), SpellName(ab.id)), function()
+                    local seq = Current()
+                    if not seq then return end
+                    seq.abilities = seq.abilities or {}
+                    seq.abilities[cast] = seq.abilities[cast] or {}
+                    local list = seq.abilities[cast]
+                    if #list >= MAX_ABILITIES_PER_CAST then
+                        Print("Max " .. MAX_ABILITIES_PER_CAST .. " abilities per cast.")
+                        return
+                    end
+                    list[#list + 1] = ab.id
+                    RefreshRowIcons(cast)
+                end)
+            end
+        end
+    end)
+end
+
+for i=1, 20 do
+    local num = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    num:SetSize(30, 28)
+    num:SetPoint("TOPLEFT", 10, -(i-1)*30)
+    num:SetText(i .. ".")
+
+    local add = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+    add:SetSize(45, 24)
+    add:SetPoint("TOPLEFT", 40, -(i-1)*30 - 2)
+    add:SetText("+")
+    add.cast = i
+    add:SetScript("OnClick", OpenAbilityMenu)
+
+    local edit = MakeEdit(content, 300, 26)
+    edit:SetPoint("TOPLEFT", 330, -(i-1)*30)
+
+    rows[i] = { edit = edit, add = add, icons = {} }
+end
+
+local saveBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+saveBtn:SetSize(100, 30)
+saveBtn:SetPoint("BOTTOMLEFT", 260, 20)
+saveBtn:SetText("Save")
+
+local testBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+testBtn:SetSize(120, 30)
+testBtn:SetPoint("LEFT", saveBtn, "RIGHT", 10, 0)
+testBtn:SetText("Test next")
+
+local resetBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+resetBtn:SetSize(100, 30)
+resetBtn:SetPoint("LEFT", testBtn, "RIGHT", 10, 0)
+resetBtn:SetText("Reset")
+
+local closeBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+closeBtn:SetSize(100, 30)
+closeBtn:SetPoint("BOTTOMRIGHT", -28, 20)
+closeBtn:SetText("Close")
+
+function Refresh()
+    UpdateList()
+
+    local seq = Current()
+    if not seq then return end
+
+    nameEdit:SetText(seq.name or "")
+    matchEdit:SetText(seq.match or "")
+    idEdit:SetText(tostring(seq.spellID or ""))
+    delayEdit:SetText(tostring(seq.lead or 5))
+    durEdit:SetText(tostring(seq.duration or 2.5))
+    enabled:SetChecked(seq.enabled ~= false)
+    announce:SetChecked(seq.announce == true)
+
+    for i=1,20 do
+        rows[i].edit:SetText((seq.texts and seq.texts[i]) or "")
+        RefreshRowIcons(i)
+    end
+
+    RefreshStyleControls()
+end
+
+function Save()
+    local seq = Current()
+    if not seq then return end
+
+    seq.name = nameEdit:GetText()
+    seq.match = matchEdit:GetText()
+    seq.spellID = tonumber(idEdit:GetText()) or 0
+    seq.lead = tonumber(delayEdit:GetText()) or 5
+    seq.duration = tonumber(durEdit:GetText()) or 2.5
+    seq.enabled = enabled:GetChecked()
+    seq.announce = announce:GetChecked() and true or nil
+
+    seq.texts = {}
+    for i=1,20 do
+        local t = rows[i].edit:GetText()
+        if t and t ~= "" then seq.texts[i] = t end
+    end
+
+    SaveFontSize()
+    UpdateList()
+
+    Print("Saved " .. ((seq.name ~= "" and seq.name) or "sequence"))
+end
+
+-- ---------- New sequence: Dungeon -> Boss -> Ability from the Encounter Journal ----------
+
+local dungeonCache
+
+local function BuildDungeonCache()
+    if dungeonCache then return dungeonCache end
+    dungeonCache = {}
+    local numTiers = EJ_GetNumTiers and EJ_GetNumTiers() or 0
+    if numTiers == 0 then return dungeonCache end
+    EJ_SelectTier(numTiers) -- latest expansion tier
+    local i = 1
+    while true do
+        local instanceID, instanceName = EJ_GetInstanceByIndex(i, false)
+        if not instanceID then break end
+        local dungeon = { id = instanceID, name = instanceName, bosses = {} }
+        EJ_SelectInstance(instanceID)
+        local j = 1
+        while true do
+            local bossName, _, _, rootSectionID = EJ_GetEncounterInfoByIndex(j, instanceID)
+            if not bossName then break end
+            dungeon.bosses[#dungeon.bosses + 1] = { name = bossName, root = rootSectionID }
+            j = j + 1
+        end
+        dungeonCache[#dungeonCache + 1] = dungeon
+        i = i + 1
+    end
+    return dungeonCache
+end
+
+-- Walk a boss's journal section tree and collect everything with a spellID.
+local function CollectBossAbilities(boss)
+    if boss.abilities then return boss.abilities end
+    local out, seen = {}, {}
+    local queue = { boss.root }
+    while #queue > 0 do
+        local sectionID = table.remove(queue, 1)
+        local info = sectionID and C_EncounterJournal.GetSectionInfo(sectionID)
+        if info then
+            if info.spellID and info.spellID > 0 and not seen[info.spellID] then
+                seen[info.spellID] = true
+                out[#out + 1] = { spellID = info.spellID, name = info.title, icon = info.abilityIcon }
+            end
+            if info.firstChildSectionID then queue[#queue + 1] = info.firstChildSectionID end
+            if info.siblingSectionID then queue[#queue + 1] = info.siblingSectionID end
+        end
+    end
+    boss.abilities = out
+    return out
+end
+
+local function AddSequence(seq)
+    Save()
+    local n = #DB.sequences + 1
+    DB.sequences[n] = seq
+    selected = n
+    Refresh()
+end
+
+local function CreateBlank()
+    AddSequence({
+        name = "New Sequence " .. (#DB.sequences + 1),
+        match = "",
+        spellID = 0,
+        lead = 5,
+        duration = 2.5,
+        enabled = true,
+        texts = {},
+    })
+end
+
+local function CreateFromAbility(boss, ab)
+    AddSequence({
+        name = boss.name .. " - " .. ab.name,
+        match = ab.name,
+        spellID = ab.spellID,
+        lead = 5,
+        duration = 2.5,
+        enabled = true,
+        texts = {},
+    })
+end
+
+addBtn:SetScript("OnClick", function(self)
+    if not (MenuUtil and MenuUtil.CreateContextMenu) then
+        CreateBlank()
+        return
+    end
+    MenuUtil.CreateContextMenu(self, function(_, root)
+        root:CreateTitle("New boss ability")
+        root:CreateButton("Blank sequence", CreateBlank)
+        for _, dungeon in ipairs(BuildDungeonCache()) do
+            local dSub = root:CreateButton(dungeon.name)
+            for _, boss in ipairs(dungeon.bosses) do
+                local bSub = dSub:CreateButton(boss.name)
+                local abilities = CollectBossAbilities(boss)
+                if #abilities == 0 then
+                    bSub:CreateTitle("No journal abilities")
+                end
+                for _, ab in ipairs(abilities) do
+                    bSub:CreateButton(("|T%d:16|t %s"):format(ab.icon or 134400, ab.name), function()
+                        CreateFromAbility(boss, ab)
+                    end)
+                end
+            end
+        end
+    end)
+end)
+
+delBtn:SetScript("OnClick", function()
+    if #DB.sequences <= 1 then
+        Print("Keep at least one sequence.")
+        return
+    end
+    table.remove(DB.sequences, selected)
+    if selected > #DB.sequences then selected = #DB.sequences end
+    wipe(counts)
+    Refresh()
+end)
+
+saveBtn:SetScript("OnClick", Save)
+closeBtn:SetScript("OnClick", function() Save(); panel:Hide() end)
+
+testBtn:SetScript("OnClick", function()
+    Save()
+    local seq = Current()
+    counts[selected] = (counts[selected] or 0) + 1
+    local n = counts[selected]
+    -- Simulate a cast landing "Warn (s)" from now so the countdown shows too.
+    local castTime = GetTime() + (tonumber(seq.lead) or 5)
+    Show(BuildCastText(seq, n), tonumber(seq.duration) or 2.5, castTime)
+    Announce(seq, n, castTime)
+end)
+
+resetBtn:SetScript("OnClick", Reset)
+
+local function OpenConfig()
+    Refresh()
+    panel:Show()
+end
+
+SLASH_BOSSSEQUENCEALERTS1 = "/bsa"
+SLASH_BOSSSEQUENCEALERTS2 = "/bossseq"
+SlashCmdList.BOSSSEQUENCEALERTS = function(msg)
+    msg = (msg or ""):lower():match("^%s*(.-)%s*$")
+    if msg == "config" or msg == "" then
+        OpenConfig()
+    elseif msg == "reset" then
+        Reset()
+        Print("Counters reset.")
+    elseif msg == "hide" then
+        Hide()
+    elseif msg == "anchor" or msg == "move" or msg == "unlock" then
+        SetAnchorMode(true)
+    elseif msg == "lock" then
+        SetAnchorMode(false)
+        Print("Anchor locked.")
+    elseif msg == "test" then
+        local seq = Current()
+        if seq then
+            counts[selected] = (counts[selected] or 0) + 1
+            local castTime = GetTime() + (tonumber(seq.lead) or 5)
+            Show(BuildCastText(seq, counts[selected]), seq.duration, castTime)
+            Announce(seq, counts[selected], castTime)
+        end
+    else
+        Print("/bsa - open config")
+        Print("/bsa reset - reset sequence counters")
+        Print("/bsa hide - hide alert")
+        Print("/bsa anchor - unlock the alert text and drag it")
+        Print("/bsa lock - lock the alert text in place")
+        Print("/bsa test - test next text")
+    end
+end
+
+local f = CreateFrame("Frame")
+f:RegisterEvent("PLAYER_LOGIN")
+f:RegisterEvent("ADDON_LOADED")
+f:RegisterEvent("PLAYER_ENTERING_WORLD")
+f:RegisterEvent("CHALLENGE_MODE_START")
+f:RegisterEvent("ENCOUNTER_START")
+f:RegisterEvent("ENCOUNTER_END")
+f:RegisterEvent("CHAT_MSG_ADDON")
+f:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
+    if event == "CHAT_MSG_ADDON" then
+        -- Show announces broadcast by other BSA users in the group.
+        if arg1 == CHAT_PREFIX and arg4 then
+            local sender = Ambiguate and Ambiguate(arg4, "short") or arg4
+            if sender ~= UnitName("player") then
+                DEFAULT_CHAT_FRAME:AddMessage(("|cff00ff98BSA|r %s: %s"):format(sender, arg2 or ""))
+            end
+        end
+    elseif event == "PLAYER_LOGIN" then
+        InitDB()
+        ApplyDisplaySettings()
+        if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
+            C_ChatInfo.RegisterAddonMessagePrefix(CHAT_PREFIX)
+        end
+        if RegisterBigWigs() then
+            Print("Loaded. Type /bsa to configure.")
+        else
+            Print("BigWigs not detected yet. Will hook it when it loads (it loads on entering an instance).")
+        end
+    elseif event == "ADDON_LOADED" then
+        if arg1 == ADDON then
+            -- SavedVariables are available from this point on.
+            InitDB()
+            ApplyDisplaySettings()
+        elseif arg1 == "BigWigs" or arg1 == "BigWigs_Core" then
+            -- BigWigs core loads on demand when entering a dungeon; hook it then.
+            RegisterBigWigs()
+        end
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        RegisterBigWigs()
+        inEncounter = false
+        Reset()
+    elseif event == "CHALLENGE_MODE_START" then
+        -- Fresh keystone run: start every boss sequence from cast #1.
+        inEncounter = false
+        Reset()
+    elseif event == "ENCOUNTER_START" then
+        inEncounter = true
+        Reset()
+    elseif event == "ENCOUNTER_END" then
+        inEncounter = false
+        Reset()
+    end
+end)

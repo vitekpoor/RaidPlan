@@ -1,0 +1,8 @@
+## Interface: 120001
+## Title: Boss Sequence Alerts
+## Notes: Per-cast custom text alerts for Mythic+ boss abilities via BigWigs.
+## Author: OpenAI
+## Version: 1.9.1
+## SavedVariables: BossSequenceAlertsDB
+## OptionalDeps: BigWigs
+BossSequenceAlerts.lua
