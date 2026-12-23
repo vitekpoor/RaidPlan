@@ -77,6 +77,7 @@ Counting:
 
 ## Changelog
 
+- **2.4.0** – left panel with icons: dungeon icons, boss portraits, ability icons, counts, tooltips.
 - **2.3.2** – Earth Elemental in the shaman ability menu.
 - **2.3.1** – *Trinkets* moved to the top of the ability menu; version shown in the window title.
 - **2.3.0** – items in the ability menu (group *Trinkets*: Soulcoiler Ritual Vessel).

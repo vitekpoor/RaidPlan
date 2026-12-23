@@ -725,6 +725,9 @@ local function ReadBosses(dungeon, instanceID)
             root = rootSectionID,
             dungeon = dungeon.name,
         }
+        if EJ_GetCreatureInfo and journalEncounterID then
+            boss.icon = select(5, EJ_GetCreatureInfo(1, journalEncounterID)) -- portrait
+        end
         dungeon.bosses[#dungeon.bosses + 1] = boss
         if journalEncounterID then bossByJournalID[journalEncounterID] = boss end
         j = j + 1
@@ -742,9 +745,9 @@ local function BuildSeason()
     local maps = C_ChallengeMode and C_ChallengeMode.GetMapTable and C_ChallengeMode.GetMapTable()
     if maps and EJ_GetEncounterInfoByIndex then
         for _, challengeMapID in ipairs(maps) do
-            local name, _, _, _, _, mapID = C_ChallengeMode.GetMapUIInfo(challengeMapID)
+            local name, _, _, texture, _, mapID = C_ChallengeMode.GetMapUIInfo(challengeMapID)
             if name then
-                local dungeon = { name = name, bosses = {} }
+                local dungeon = { name = name, icon = texture, bosses = {} }
                 local instanceID = mapID and C_EncounterJournal and C_EncounterJournal.GetInstanceForGameMap
                     and C_EncounterJournal.GetInstanceForGameMap(mapID)
                 if instanceID and instanceID > 0 then ReadBosses(dungeon, instanceID) end
@@ -761,6 +764,7 @@ local function BuildSeason()
             local instanceID, instanceName = EJ_GetInstanceByIndex(i, false)
             if not instanceID then break end
             local dungeon = { name = instanceName, bosses = {} }
+            if EJ_GetInstanceInfo then dungeon.icon = select(6, EJ_GetInstanceInfo(instanceID)) end
             ReadBosses(dungeon, instanceID)
             list[#list + 1] = dungeon
             i = i + 1
@@ -849,10 +853,11 @@ local listContent = CreateFrame("Frame", nil, listScroll)
 listContent:SetSize(190, 10)
 listScroll:SetScrollChild(listContent)
 
-local ROW_HEIGHT = 22
+local ROW_HEIGHTS = { dungeon = 30, boss = 26, seq = 22, note = 20 }
+local LIST_WIDTH = 190
 local OTHER = "\1other" -- key of the group for sequences without a boss of the rotation
-local PLUS_ICON = "|TInterface\\Buttons\\UI-PlusButton-Up:14|t "
-local MINUS_ICON = "|TInterface\\Buttons\\UI-MinusButton-Up:14|t "
+local QUESTION_ICON = 134400
+local OTHER_ICON = "Interface\\Icons\\INV_Misc_Book_09"
 
 local listButtons = {}
 local expanded = {}          -- dungeon name (or OTHER) -> true while unfolded
@@ -862,6 +867,23 @@ local UpdateList, OpenBossMenu, CreateBlank -- assigned further down
 local function GroupOf(seq)
     local boss = seq and seq.journalID and bossByJournalID[seq.journalID]
     return boss and boss.dungeon or OTHER, boss
+end
+
+-- Number of cast rows of a sequence that have something configured.
+local function ConfiguredCasts(seq)
+    local n = 0
+    for i = 1, 20 do
+        local list = seq.abilities and seq.abilities[i]
+        local text = seq.texts and seq.texts[i]
+        if (list and #list > 0) or (text and text ~= "") then n = n + 1 end
+    end
+    return n
+end
+
+local function SequenceIcon(seq)
+    local id = tonumber(seq.spellID)
+    local icon = id and id > 0 and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)
+    return icon or QUESTION_ICON
 end
 
 local function OnListRowClick(self)
@@ -879,30 +901,66 @@ local function OnListRowClick(self)
     end
 end
 
+local function OnListRowEnter(self)
+    local row = self.row
+    if not row or row.kind == "note" then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    if row.kind == "dungeon" then
+        GameTooltip:AddLine(row.name)
+        if row.count > 0 then
+            GameTooltip:AddLine(("%d configured"):format(row.count), 0, 1, 0.6)
+        end
+        GameTooltip:AddLine(expanded[row.key] and "Click to fold" or "Click to show the bosses", 0.7, 0.7, 0.7)
+    elseif row.kind == "boss" then
+        GameTooltip:AddLine(row.boss.name)
+        GameTooltip:AddLine("Click to add a boss ability", 0.7, 0.7, 0.7)
+    else
+        local seq = DB.sequences[row.index]
+        GameTooltip:AddLine(seq.name ~= "" and seq.name or ("Sequence " .. row.index))
+        GameTooltip:AddLine(("%d casts configured, warn %ss before"):format(ConfiguredCasts(seq), tostring(seq.lead or 5)), 1, 1, 1)
+        if seq.enabled == false then GameTooltip:AddLine("Disabled", 1, 0.3, 0.3) end
+        GameTooltip:AddLine("Click to edit", 0.7, 0.7, 0.7)
+    end
+    GameTooltip:Show()
+end
+
 local function GetListButton(i)
     local b = listButtons[i]
     if not b then
         b = CreateFrame("Button", nil, listContent)
-        b:SetSize(190, ROW_HEIGHT)
-        b:SetPoint("TOPLEFT", 0, -(i-1)*ROW_HEIGHT)
+        b:SetWidth(LIST_WIDTH)
 
-        b.sel = b:CreateTexture(nil, "BACKGROUND")
+        -- Header strip behind dungeon rows.
+        b.bg = b:CreateTexture(nil, "BACKGROUND")
+        b.bg:SetPoint("TOPLEFT", 0, -1)
+        b.bg:SetPoint("BOTTOMRIGHT", 0, 1)
+
+        b.sel = b:CreateTexture(nil, "BORDER")
         b.sel:SetAllPoints()
-        b.sel:SetColorTexture(1, 0.82, 0, 0.25)
+        b.sel:SetColorTexture(1, 0.82, 0, 0.28)
 
         local hl = b:CreateTexture(nil, "HIGHLIGHT")
         hl:SetAllPoints()
-        hl:SetColorTexture(1, 1, 1, 0.1)
+        hl:SetColorTexture(1, 1, 1, 0.08)
+
+        b.icon = b:CreateTexture(nil, "ARTWORK")
 
         b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         b.text:SetJustifyH("LEFT")
         b.text:SetWordWrap(false)
 
+        -- Right edge: configured count (dungeon / sequence rows).
+        b.badge = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        b.badge:SetPoint("RIGHT", -6, 0)
+        b.badge:SetJustifyH("RIGHT")
+
         -- "+" on boss rows (new sequence for that boss) and on the Other header.
-        b.plus = CreateFrame("Button", nil, b, "UIPanelButtonTemplate")
-        b.plus:SetSize(20, 18)
-        b.plus:SetPoint("RIGHT", -1, 0)
-        b.plus:SetText("+")
+        b.plus = CreateFrame("Button", nil, b)
+        b.plus:SetSize(16, 16)
+        b.plus:SetPoint("RIGHT", -4, 0)
+        b.plus:SetNormalTexture("Interface\\Buttons\\UI-PlusButton-Up")
+        b.plus:SetPushedTexture("Interface\\Buttons\\UI-PlusButton-Down")
+        b.plus:SetHighlightTexture("Interface\\Buttons\\UI-PlusButton-Hilight", "ADD")
         b.plus:SetScript("OnClick", function(self)
             local row = self:GetParent().row
             if not row then return end
@@ -914,6 +972,8 @@ local function GetListButton(i)
         end)
 
         b:SetScript("OnClick", OnListRowClick)
+        b:SetScript("OnEnter", OnListRowEnter)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
         listButtons[i] = b
     end
     return b
@@ -945,11 +1005,12 @@ local function BuildTree()
         for _, boss in ipairs(dungeon.bosses) do
             count = count + (byBoss[boss] and #byBoss[boss] or 0)
         end
-        out[#out + 1] = { kind = "dungeon", key = dungeon.name, name = dungeon.name, count = count }
+        out[#out + 1] = { kind = "dungeon", key = dungeon.name, name = dungeon.name, count = count, icon = dungeon.icon }
         if expanded[dungeon.name] then
             for _, boss in ipairs(dungeon.bosses) do
-                out[#out + 1] = { kind = "boss", boss = boss }
-                for _, index in ipairs(byBoss[boss] or {}) do
+                local list = byBoss[boss]
+                out[#out + 1] = { kind = "boss", boss = boss, count = list and #list or 0 }
+                for _, index in ipairs(list or {}) do
                     out[#out + 1] = { kind = "seq", index = index, boss = boss }
                 end
             end
@@ -958,10 +1019,13 @@ local function BuildTree()
             end
         end
     end
-    out[#out + 1] = { kind = "dungeon", key = OTHER, name = "Other", count = #other }
+    out[#out + 1] = { kind = "dungeon", key = OTHER, name = "Other", count = #other, icon = OTHER_ICON }
     if expanded[OTHER] then
         for _, index in ipairs(other) do
             out[#out + 1] = { kind = "seq", index = index }
+        end
+        if #other == 0 then
+            out[#out + 1] = { kind = "note", name = "Nothing here yet" }
         end
     end
     return out
@@ -970,47 +1034,100 @@ end
 function UpdateList()
     if not DB then return end
     local tree = BuildTree()
+    local y = 0
     for i, row in ipairs(tree) do
         local b = GetListButton(i)
         b.row = row
-        local indent, label = 4, ""
+        local height = ROW_HEIGHTS[row.kind]
+        b:SetHeight(height)
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", 0, -y)
+        y = y + height
+
+        local isOpen = row.kind == "dungeon" and expanded[row.key]
+        local hasPlus = row.kind == "boss" or (row.key == OTHER and isOpen)
+        local textLeft, label, badge = 6, "", ""
+        b.icon:ClearAllPoints()
+        b.icon:SetTexCoord(0, 1, 0, 1)
+        b.icon:SetDesaturated(false)
+        b.icon:SetAlpha(1)
+        b.icon:Show()
+        b.bg:Hide()
+
         if row.kind == "dungeon" then
-            label = (expanded[row.key] and MINUS_ICON or PLUS_ICON) .. row.name
-            if row.count > 0 then
-                label = label .. (" |cff00ff98(%d)|r"):format(row.count)
+            b.bg:Show()
+            if isOpen then
+                b.bg:SetColorTexture(0.30, 0.24, 0.05, 0.85)
+            else
+                b.bg:SetColorTexture(0.16, 0.16, 0.19, 0.85)
             end
+            b.icon:SetSize(24, 24)
+            b.icon:SetPoint("LEFT", 3, 0)
+            b.icon:SetTexture(row.icon or QUESTION_ICON)
+            if row.key == OTHER then b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+            textLeft = 32
+            b.text:SetFontObject(GameFontNormal)
+            label = row.name
+            if row.count > 0 then badge = "|cff00ff98" .. row.count .. "|r" end
         elseif row.kind == "boss" then
-            indent = 20
-            label = "|cffffd100" .. row.boss.name .. "|r"
+            -- Journal boss portraits are 2:1 images.
+            b.icon:SetSize(36, 18)
+            b.icon:SetPoint("LEFT", 10, 0)
+            b.icon:SetTexture(row.boss.icon or QUESTION_ICON)
+            textLeft = 50
+            b.text:SetFontObject(GameFontHighlightSmall)
+            if row.count > 0 then
+                label = row.boss.name
+            else
+                -- Bosses with nothing configured step back.
+                label = "|cff999999" .. row.boss.name .. "|r"
+                b.icon:SetDesaturated(true)
+                b.icon:SetAlpha(0.7)
+            end
         elseif row.kind == "seq" then
-            indent = 34
             local seq = DB.sequences[row.index]
+            local indent = row.boss and 30 or 12
+            b.icon:SetSize(16, 16)
+            b.icon:SetPoint("LEFT", indent, 0)
+            b.icon:SetTexture(SequenceIcon(seq))
+            b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            textLeft = indent + 20
+            b.text:SetFontObject(GameFontHighlightSmall)
             local name = seq.name
             if not name or name == "" then name = "Sequence " .. row.index end
             -- Under its boss the "Boss - " prefix of the name is noise.
             if row.boss then name = name:gsub("^.-%s+%-%s+", "", 1) end
+            local casts = ConfiguredCasts(seq)
             if seq.enabled == false then
-                label = "|cff888888" .. name .. " (off)|r"
+                label = "|cff888888" .. name .. "|r"
+                badge = "|cff888888off|r"
+                b.icon:SetDesaturated(true)
             else
                 label = name
+                badge = casts > 0 and ("|cffaaaaaa" .. casts .. "x|r") or "|cffff6060empty|r"
             end
         else
-            indent = 20
-            label = "|cff888888" .. row.name .. "|r"
+            b.icon:Hide()
+            textLeft = 30
+            b.text:SetFontObject(GameFontDisableSmall)
+            label = row.name
         end
-        local hasPlus = row.kind == "boss" or row.key == OTHER
+
+        b.badge:SetText(badge)
+        b.badge:SetShown(not hasPlus and badge ~= "")
         b.text:ClearAllPoints()
-        b.text:SetPoint("LEFT", indent, 0)
-        b.text:SetPoint("RIGHT", hasPlus and -24 or -4, 0)
+        b.text:SetPoint("LEFT", textLeft, 0)
+        b.text:SetPoint("RIGHT", (hasPlus and -22) or (badge ~= "" and -34) or -4, 0)
         b.text:SetText(label)
         b.plus:SetShown(hasPlus)
         b.sel:SetShown(row.kind == "seq" and row.index == selected)
+        b:SetEnabled(row.kind ~= "note")
         b:Show()
     end
     for i = #tree + 1, #listButtons do
         listButtons[i]:Hide()
     end
-    listContent:SetHeight(math.max(#tree * ROW_HEIGHT, 10))
+    listContent:SetHeight(math.max(y, 10))
 end
 
 local addBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
