@@ -154,6 +154,7 @@ local ABILITY_MENU = {
         { id = 114052, name = "Ascendance (Restoration)" },
         { id = 198838, name = "Earthen Wall Totem" },
         { id = 108271, name = "Astral Shift" },
+        { id = 198103, name = "Earth Elemental" },
     }},
     { name = "Warlock", color = "8788EE", abilities = {
         { id = 104773, name = "Unending Resolve" },
