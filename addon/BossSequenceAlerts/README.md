@@ -42,6 +42,25 @@ The alert is a list (one ability per line) with a live countdown line on top.
 
 Commands: `/bsa`, `/bsa test`, `/bsa reset`, `/bsa hide`, `/bsa anchor`, `/bsa lock`, `/bsa minimap`.
 
+## Presets from Warcraft Logs
+
+`tools/bsa/wcl_defs.py` reads a Warcraft Logs report and shows, for every boss ability BigWigs has
+a bar for, which defensives the group pressed on each cast (8 s before to 3 s after the cast
+start, `--before` / `--after`):
+
+```bat
+python tools\bsa\wcl_defs.py BV19wgKxrnZ2dFj8
+python tools\bsa\wcl_defs.py BV19wgKxrnZ2dFj8 --boss nalorakk --ability 1242860 --export
+addon\install_bsa.bat
+```
+
+`--export` stores the chosen ability as a preset (`tools/bsa/presets.json` →
+`BossSequenceAlerts/Presets.lua`). On the next login the addon imports it as a sequence under
+that boss, limited to that encounter. A re-export replaces the imported copy (your edits to it
+are lost), a sequence you delete in game stays deleted, `--remove 3209:1242860` drops a preset.
+Only spells of the addon's ability menu are recognized. Works for Mythic+ runs and raid fights;
+needs the WCL API keys in `tools/flopik/flopik.config.json`.
+
 ## Matching
 
 A bar belongs to a sequence when
@@ -77,6 +96,8 @@ Counting:
 
 ## Changelog
 
+- **2.6.0** – presets: `tools/bsa/wcl_defs.py` turns defensive usage from a Warcraft Logs report into
+  sequences the addon imports (`Presets.lua`).
 - **2.5.1** – countdown line without the stopwatch icon.
 - **2.5.0** – *Preview* button instead of *Unlock anchor*: shows the selected sequence's alert in place, draggable.
 - **2.4.0** – left panel with icons: dungeon icons, boss portraits, ability icons, counts, tooltips.
