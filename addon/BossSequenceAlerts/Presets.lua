@@ -3,7 +3,21 @@
 -- The addon imports an entry once per `version`; a re-export replaces the imported copy.
 BossSequenceAlertsPresets = {
     {
-        id = "3209:1242860", version = "BV19wgKxrnZ2dFj8-1798050435",
+        id = "2139:265781", version = "kFK9AQn2c1gzVCNP-1798051169",
+        name = "The Golden Serpent - Serpentine Gust", match = "Serpentine Gust", spellID = 265781,
+        encounterID = 2139, source = "WCL kFK9AQn2c1gzVCNP (Kings' Rest +24)",
+        abilities = {
+            [1] = { 1966, 55233, 108271, 48707, 498, 49039, 31224, 118038 },
+            [2] = { 55233, 1966, 23920 },
+            [3] = { 51052, 198103, 23920 },
+            [4] = { 108271, 498, 1966, 49039, 23920 },
+            [5] = { 48707, 1966, 97462, 31884 },
+            [6] = { 31821, 1966, 23920 },
+            [7] = { 1966, 48707, 498, 23920 },
+        },
+    },
+    {
+        id = "3209:1242860", version = "BV19wgKxrnZ2dFj8-1798052202",
         name = "Nalorakk - Echoing Maul", match = "Echoing Maul", spellID = 1242860,
         encounterID = 3209, source = "WCL BV19wgKxrnZ2dFj8 (Den of Nalorakk +24)",
         abilities = {

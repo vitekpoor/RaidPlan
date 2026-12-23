@@ -1,4 +1,58 @@
 {
+ "2139:265781": {
+  "abilities": {
+   "1": [
+    1966,
+    55233,
+    108271,
+    48707,
+    498,
+    49039,
+    31224,
+    118038
+   ],
+   "2": [
+    55233,
+    1966,
+    23920
+   ],
+   "3": [
+    51052,
+    198103,
+    23920
+   ],
+   "4": [
+    108271,
+    498,
+    1966,
+    49039,
+    23920
+   ],
+   "5": [
+    48707,
+    1966,
+    97462,
+    31884
+   ],
+   "6": [
+    31821,
+    1966,
+    23920
+   ],
+   "7": [
+    1966,
+    48707,
+    498,
+    23920
+   ]
+  },
+  "encounterID": 2139,
+  "match": "Serpentine Gust",
+  "name": "The Golden Serpent - Serpentine Gust",
+  "source": "WCL kFK9AQn2c1gzVCNP (Kings' Rest +24)",
+  "spellID": 265781,
+  "version": "kFK9AQn2c1gzVCNP-1798051169"
+ },
  "3209:1242860": {
   "abilities": {
    "1": [
@@ -43,6 +97,6 @@
   "name": "Nalorakk - Echoing Maul",
   "source": "WCL BV19wgKxrnZ2dFj8 (Den of Nalorakk +24)",
   "spellID": 1242860,
-  "version": "BV19wgKxrnZ2dFj8-1798050435"
+  "version": "BV19wgKxrnZ2dFj8-1798052202"
  }
 }

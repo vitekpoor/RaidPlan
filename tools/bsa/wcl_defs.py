@@ -3,7 +3,7 @@
 
     python tools/bsa/wcl_defs.py REPORT                      # list bosses, abilities, defensives per cast
     python tools/bsa/wcl_defs.py REPORT --boss nalorakk      # only that boss (name part or encounter id)
-    python tools/bsa/wcl_defs.py REPORT --boss nalorakk --ability 1243011 --export
+    python tools/bsa/wcl_defs.py REPORT --ability 1243011 --export   # --boss is optional
     python tools/bsa/wcl_defs.py --remove 3209:1243011       # drop a preset again
 
 A defensive (any spell of the addon's ability menu, read from BossSequenceAlerts.lua) counts for a
@@ -269,10 +269,12 @@ def main():
     if not pulls:
         sys.exit("no boss pull matches")
     if a.export and not a.ability:
-        sys.exit("--export needs --boss and at least one --ability")
+        sys.exit("--export needs at least one --ability (spell id from the listing)")
 
     presets = load_presets()
     exported = 0
+    best = {}
+    done = set()
     for pull in pulls:
         keys = bigwigs_keys(pull["encounterID"])
         dur = (pull["end"] - pull["start"]) / 1000
@@ -307,6 +309,11 @@ def main():
                     if seen and n <= 20:
                         per_cast[str(n)] = seen[:MAX_PER_CAST]
                 pid = f"{pull['encounterID']}:{key}"
+                # Several pulls of one boss (wipes): keep the pull with the most casts.
+                if best.get(pid, -1) >= len(ab["casts"]):
+                    print(f"    skipped: another pull of this report has more casts for {pid}")
+                    continue
+                best[pid] = len(ab["casts"])
                 presets[pid] = {
                     "version": f"{code}-{int(time.time())}",
                     "name": f"{pull['name']} - {keys.get(key) or ab['name']}",
@@ -316,7 +323,8 @@ def main():
                     "source": f"WCL {code} ({pull['where']})",
                     "abilities": per_cast,
                 }
-                exported += 1
+                exported += 0 if pid in done else 1
+                done.add(pid)
                 print(f"    exported as preset {pid}")
     if a.export:
         save_presets(presets)

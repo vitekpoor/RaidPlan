@@ -50,11 +50,12 @@ start, `--before` / `--after`):
 
 ```bat
 python tools\bsa\wcl_defs.py BV19wgKxrnZ2dFj8
-python tools\bsa\wcl_defs.py BV19wgKxrnZ2dFj8 --boss nalorakk --ability 1242860 --export
+python tools\bsa\wcl_defs.py BV19wgKxrnZ2dFj8 --ability 1242860 --export
 addon\install_bsa.bat
 ```
 
-`--export` stores the chosen ability as a preset (`tools/bsa/presets.json` →
+The spell id is enough (`--boss` only narrows the listing); with several pulls of a boss in one
+report the pull with the most casts is used. `--export` stores the chosen ability as a preset (`tools/bsa/presets.json` →
 `BossSequenceAlerts/Presets.lua`). On the next login the addon imports it as a sequence under
 that boss, limited to that encounter. A re-export replaces the imported copy (your edits to it
 are lost), a sequence you delete in game stays deleted, `--remove 3209:1242860` drops a preset.
