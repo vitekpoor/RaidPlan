@@ -14,7 +14,8 @@ addon/BossSequenceAlerts/Presets.lua; the addon imports new or changed presets o
 
 The addon matches BigWigs bars by their option key, which is not always the spell id seen in the
 log. Keys are read from the installed BigWigs / LittleWigs module of the encounter and paired with
-the log ability by id, else by spell name; --key forces one.
+the log ability by id, else by spell name; --key forces one (e.g. a debuff that always follows
+another bar: Galvanized after Lightning Spire -> --ability 266923 --key 1291618 --gap 12).
 
 WCL API credentials: tools/flopik/flopik.config.json (wcl_client_id / wcl_client_secret).
 """
@@ -145,7 +146,7 @@ def bigwigs_keys(encounter_id):
 
 # ---------------------------------------------------------------- analysis
 
-def analyse(code, report, pull, defensives, before, after, wanted=()):
+def analyse(code, report, pull, defensives, before, after, wanted=(), gap=3):
     names = {a["gameID"]: a["name"] for a in report["masterData"]["abilities"]}
     players = {a["id"]: a for a in report["masterData"]["actors"]}
     enemy = events(code, pull["fight"], "source.disposition = 'enemy' and type in ('begincast','cast')",
@@ -180,7 +181,7 @@ def analyse(code, report, pull, defensives, before, after, wanted=()):
                 times = casts.get(e["abilityGameID"], [])
                 if e["type"] != kind or (kind == "damage" and e["abilityGameID"] in via and via[e["abilityGameID"]] != kind):
                     continue
-                if not any(abs(e["timestamp"] - x) <= 3000 for x in times):
+                if not any(abs(e["timestamp"] - x) <= gap * 1000 for x in times):
                     casts[e["abilityGameID"]].append(e["timestamp"])
                     via[e["abilityGameID"]] = kind
 
@@ -263,6 +264,8 @@ def main():
     ap.add_argument("--key", type=int, help="BigWigs option key to match in game (with one --ability)")
     ap.add_argument("--before", type=float, default=8, help="seconds before the cast start (default 8)")
     ap.add_argument("--after", type=float, default=3, help="seconds after the cast start (default 3)")
+    ap.add_argument("--gap", type=float, default=3,
+                    help="for an ability timed by debuff/damage: hits closer than this many seconds are one cast (default 3)")
     ap.add_argument("--export", action="store_true", help="store the selected abilities as addon presets")
     ap.add_argument("--remove", action="append", help="preset id (encounterID:key) to delete")
     ap.add_argument("--all", action="store_true", help="also list abilities without a BigWigs bar or without any defensive")
@@ -304,7 +307,7 @@ def main():
             print("    BigWigs bars: " + ", ".join(f"{k} {n}".strip() for k, n in sorted(keys.items())))
         else:
             print("    BigWigs bars: module not found - pass --key when exporting")
-        for ab in analyse(code, report, pull, defensives, a.before, a.after, a.ability or ()):
+        for ab in analyse(code, report, pull, defensives, a.before, a.after, a.ability or (), a.gap):
             if a.ability and ab["id"] not in a.ability:
                 continue
             key = pick_key(ab, keys, a.key if a.ability and len(a.ability) == 1 else None)
@@ -321,7 +324,8 @@ def main():
                 print(f"    {n:>2}. {int(row['t'] // 60)}:{row['t'] % 60:04.1f}  {defs or '-'}")
             if a.export:
                 if not key:
-                    print("    NOT exported: BigWigs has no bar for it, so nothing could trigger the alert in game.")
+                    print("    NOT exported: BigWigs has no bar for it. If it always follows one of the bars below,"
+                          " tie it to that bar with --key.")
                     failed.append(f"{ab['id']} {ab['name']}: no BigWigs bar (bars of {pull['name']}: "
                                   + (", ".join(f"{k} {n}".strip() for k, n in sorted(keys.items())) or "none") + ")")
                     continue

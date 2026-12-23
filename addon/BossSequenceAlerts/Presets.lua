@@ -3,6 +3,23 @@
 -- The addon imports an entry once per `version`; a re-export replaces the imported copy.
 BossSequenceAlertsPresets = {
     {
+        id = "2126:1291618", version = "F1vmzABpngjq4rw2-1798052912",
+        name = "Galvazzt - Lightning Spire", match = "Lightning Spire", spellID = 1291618,
+        encounterID = 2126, source = "WCL F1vmzABpngjq4rw2 (Temple of Sethraliss +24)",
+        abilities = {
+            [1] = { 498, 23920, 108271 },
+            [2] = { 31884, 22812, 23920 },
+            [3] = { 23920 },
+            [4] = { 22812, 23920 },
+            [5] = { 23920, 1966, 498, 108271, 118038 },
+            [6] = { 22812, 1966 },
+            [7] = { 498, 198103 },
+            [8] = { 31821, 22812, 1966 },
+            [9] = { 108271, 498, 1966 },
+            [10] = { 22812, 642, 5277, 118038, 6940 },
+        },
+    },
+    {
         id = "2139:265781", version = "kFK9AQn2c1gzVCNP-1798051169",
         name = "The Golden Serpent - Serpentine Gust", match = "Serpentine Gust", spellID = 265781,
         encounterID = 2139, source = "WCL kFK9AQn2c1gzVCNP (Kings' Rest +24)",
