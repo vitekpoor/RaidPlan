@@ -145,7 +145,7 @@ def bigwigs_keys(encounter_id):
 
 # ---------------------------------------------------------------- analysis
 
-def analyse(code, report, pull, defensives, before, after):
+def analyse(code, report, pull, defensives, before, after, wanted=()):
     names = {a["gameID"]: a["name"] for a in report["masterData"]["abilities"]}
     players = {a["id"]: a for a in report["masterData"]["actors"]}
     enemy = events(code, pull["fight"], "source.disposition = 'enemy' and type in ('begincast','cast')",
@@ -156,6 +156,7 @@ def analyse(code, report, pull, defensives, before, after):
 
     # One time per boss cast: the cast start when the log has it, else the cast itself.
     casts = collections.defaultdict(list)
+    via = {}  # ability -> event type used when it has no cast events
     for kind in ("begincast", "cast"):
         for e in enemy:
             if e["type"] != kind or e.get("sourceID") in players:
@@ -167,6 +168,22 @@ def analyse(code, report, pull, defensives, before, after):
             lo, hi = (-1500, 1500) if kind == "begincast" else (-1500, 12000)
             if not any(lo <= t - x <= hi for x in times):
                 times.append(t)
+    # A requested ability the boss never "casts" (a debuff such as Infernocore):
+    # time it by when the debuff lands on players, or else by its damage.
+    missing = [i for i in wanted if i not in casts]
+    if missing:
+        extra = events(code, pull["fight"],
+                       "type in ('applydebuff','damage') and target.type = 'player' and ability.id in (%s)"
+                       % ",".join(str(i) for i in missing), pull["start"], pull["end"])
+        for kind in ("applydebuff", "damage"):
+            for e in extra:
+                times = casts.get(e["abilityGameID"], [])
+                if e["type"] != kind or (kind == "damage" and e["abilityGameID"] in via and via[e["abilityGameID"]] != kind):
+                    continue
+                if not any(abs(e["timestamp"] - x) <= 3000 for x in times):
+                    casts[e["abilityGameID"]].append(e["timestamp"])
+                    via[e["abilityGameID"]] = kind
+
     out = []
     for ability, times in casts.items():
         times.sort()
@@ -179,6 +196,7 @@ def analyse(code, report, pull, defensives, before, after):
                                    "player": players.get(e["sourceID"], {}).get("name", "?"),
                                    "class": players.get(e["sourceID"], {}).get("subType", "")} for e in hits]})
         out.append({"id": ability, "name": names.get(ability, f"Spell {ability}"), "casts": rows,
+                    "via": via.get(ability),
                     "total": sum(len(r["defs"]) for r in rows)})
     out.sort(key=lambda a: (-a["total"], a["id"]))
     return out
@@ -275,6 +293,8 @@ def main():
     exported = 0
     best = {}
     done = set()
+    found = set()
+    failed = []
     for pull in pulls:
         keys = bigwigs_keys(pull["encounterID"])
         dur = (pull["end"] - pull["start"]) / 1000
@@ -284,13 +304,16 @@ def main():
             print("    BigWigs bars: " + ", ".join(f"{k} {n}".strip() for k, n in sorted(keys.items())))
         else:
             print("    BigWigs bars: module not found - pass --key when exporting")
-        for ab in analyse(code, report, pull, defensives, a.before, a.after):
+        for ab in analyse(code, report, pull, defensives, a.before, a.after, a.ability or ()):
             if a.ability and ab["id"] not in a.ability:
                 continue
             key = pick_key(ab, keys, a.key if a.ability and len(a.ability) == 1 else None)
             # Without --all only abilities BigWigs has a bar for: the rest cannot trigger an alert.
             if not a.ability and not a.all and (ab["total"] == 0 or not key):
                 continue
+            found.add(ab["id"])
+            if ab.get("via"):
+                print(f"\n  (no cast events for {ab['id']}: timed by '{ab['via']}' events on players)", end="")
             print(f"\n  {ab['name']}  [{ab['id']}]  {len(ab['casts'])} casts, {ab['total']} defensives"
                   + (f"  -> BigWigs key {key}" if key else "  -> no BigWigs bar"))
             for n, row in enumerate(ab["casts"], 1):
@@ -298,7 +321,9 @@ def main():
                 print(f"    {n:>2}. {int(row['t'] // 60)}:{row['t'] % 60:04.1f}  {defs or '-'}")
             if a.export:
                 if not key:
-                    print("    NOT exported: no BigWigs bar key known, pass --key")
+                    print("    NOT exported: BigWigs has no bar for it, so nothing could trigger the alert in game.")
+                    failed.append(f"{ab['id']} {ab['name']}: no BigWigs bar (bars of {pull['name']}: "
+                                  + (", ".join(f"{k} {n}".strip() for k, n in sorted(keys.items())) or "none") + ")")
                     continue
                 per_cast = {}
                 for n, row in enumerate(ab["casts"], 1):
@@ -326,6 +351,14 @@ def main():
                 exported += 0 if pid in done else 1
                 done.add(pid)
                 print(f"    exported as preset {pid}")
+    for i in a.ability or ():
+        if i not in found:
+            failed.append(f"{i}: not found in this report (no enemy cast, debuff or damage with that id) - "
+                          "run without --ability to list what the log has")
+    if failed:
+        print("\n!!! NOT EXPORTED / NOT FOUND:")
+        for line in failed:
+            print("    " + line)
     if a.export:
         save_presets(presets)
         print(f"\n{exported} preset(s) written to {os.path.relpath(PRESETS_LUA, ROOT)} "

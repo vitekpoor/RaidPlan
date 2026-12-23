@@ -17,6 +17,33 @@ BossSequenceAlertsPresets = {
         },
     },
     {
+        id = "2609:373680", version = "XVQ6wvGLdzWYm84Z-1798052569",
+        name = "Melidrussa Chillworn - Frost Overload", match = "Frost Overload", spellID = 373680,
+        encounterID = 2609, source = "WCL XVQ6wvGLdzWYm84Z (Ruby Life Pools +24)",
+        abilities = {
+            [1] = { 642, 51052, 1966, 97462, 5277 },
+            [2] = { 1966, 48707, 31821, 55233 },
+        },
+    },
+    {
+        id = "2623:381862", version = "XVQ6wvGLdzWYm84Z-1798052571",
+        name = "Kyrakka and Erkhart Stormvein - Infernocore", match = "Infernocore", spellID = 381862,
+        encounterID = 2623, source = "WCL XVQ6wvGLdzWYm84Z (Ruby Life Pools +24)",
+        abilities = {
+            [1] = { 1966 },
+            [2] = { 498, 108271 },
+            [3] = { 48707 },
+            [4] = { 55233, 1966 },
+            [5] = { 31821, 1966, 498, 118038, 23920 },
+            [6] = { 48707, 31884, 642, 6940, 31224 },
+            [7] = { 108271, 1966 },
+            [8] = { 1966 },
+            [9] = { 55233, 1966, 498, 23920 },
+            [10] = { 1966 },
+            [11] = { 55233 },
+        },
+    },
+    {
         id = "3209:1242860", version = "BV19wgKxrnZ2dFj8-1798052202",
         name = "Nalorakk - Echoing Maul", match = "Echoing Maul", spellID = 1242860,
         encounterID = 3209, source = "WCL BV19wgKxrnZ2dFj8 (Den of Nalorakk +24)",
