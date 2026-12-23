@@ -23,8 +23,13 @@ and are kept across updates.
 left click = editor, right click = unlock / lock the alert anchor, drag = move it along the rim,
 `/bsa minimap` hides / shows it.
 
-- **Left panel** – saved boss abilities ("sequences"). *New* offers Dungeon → Boss → Ability
-  from the Encounter Journal (current tier) or a blank sequence; *Delete* removes the selected one.
+- **Left panel** – the dungeons of the current Mythic+ rotation. Click a dungeon to unfold its
+  bosses with the sequences configured for each; the green number is how many a dungeon has.
+  Click a sequence to edit it. Click a boss (or its `+`) to add one: pick an ability from the
+  Encounter Journal or a blank sequence. A sequence added this way only listens during that boss.
+  **Other** holds sequences without a boss of the rotation (older dungeons, raids); *New blank*
+  adds one there, *Delete* removes the selected sequence. Sequences saved by older versions are
+  sorted under a boss by spell ID or by the "Boss - Ability" name.
 - **Name / Ability text match / Spell ID** – how a BigWigs bar is recognized, see *Matching*.
 - **Warn (s)** – how many seconds before the cast the alert appears. **Display sec** – how long
   it stays after the cast starts. **Enabled**, **Party msg** (see *Limits*).
@@ -72,6 +77,8 @@ Counting:
 
 ## Changelog
 
+- **2.2.0** – left panel is a tree: Mythic+ season dungeons → bosses → their sequences; sequences
+  created for a boss are limited to that encounter.
 - **2.1.0** – minimap button (`/bsa minimap`).
 - **2.0.1** – toc: `LittleWigs` removed from `OptionalDeps`. It is load-on-demand, and an optional
   dependency made the client load it at login before BigWigs_Core, which broke LittleWigs.

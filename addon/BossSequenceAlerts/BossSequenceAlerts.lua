@@ -270,6 +270,7 @@ local lastMatch = {}   -- per-sequence { id, t } of the last counted bar
 -- at once ("Tail (1)" in 20s and "Tail (2)" in 90s are both added on pull).
 local pending = {}
 local inEncounter = false
+local currentEncounterID -- id from ENCOUNTER_START while a boss is engaged
 local anchorMode = false
 
 local display = CreateFrame("Frame", ADDON .. "Display", UIParent)
@@ -542,7 +543,9 @@ local function OnBigWigsStartBar(_, module, key, text, barDuration)
 
     local now = GetTime()
     for index, seq in ipairs(DB.sequences) do
-        if seq.enabled ~= false and Matches(seq, key, text) then
+        -- A sequence created for a boss only listens during that encounter.
+        local otherBoss = seq.encounterID and currentEncounterID and seq.encounterID ~= currentEncounterID
+        if seq.enabled ~= false and not otherBoss and Matches(seq, key, text) then
             local entry = pending[index] and pending[index][id]
             if not entry then
                 -- Guard against the same bar being announced twice at the
@@ -680,11 +683,128 @@ local function MakeEdit(parent, width, height)
     return e
 end
 
--- ---------- Left panel: saved boss abilities ----------
+-- ---------- Season data: Mythic+ rotation -> bosses -> journal abilities ----------
+
+local season            -- cached list of dungeons once the rotation is known
+local bossByJournalID = {}
+
+local function ReadBosses(dungeon, instanceID)
+    if EJ_SelectInstance then pcall(EJ_SelectInstance, instanceID) end
+    local j = 1
+    while true do
+        local bossName, _, journalEncounterID, rootSectionID, _, _, dungeonEncounterID = EJ_GetEncounterInfoByIndex(j, instanceID)
+        if not bossName then break end
+        local boss = {
+            name = bossName,
+            journalID = journalEncounterID,   -- Encounter Journal id, groups the sequences
+            encounterID = dungeonEncounterID, -- id carried by ENCOUNTER_START
+            root = rootSectionID,
+            dungeon = dungeon.name,
+        }
+        dungeon.bosses[#dungeon.bosses + 1] = boss
+        if journalEncounterID then bossByJournalID[journalEncounterID] = boss end
+        j = j + 1
+    end
+end
+
+-- Dungeons of the current Mythic+ rotation with their bosses. Falls back to
+-- the dungeons of the latest Encounter Journal tier while the season data is
+-- not available yet (it arrives a moment after login).
+local function BuildSeason()
+    if season then return season end
+    local list, fromSeason = {}, false
+    wipe(bossByJournalID)
+
+    local maps = C_ChallengeMode and C_ChallengeMode.GetMapTable and C_ChallengeMode.GetMapTable()
+    if maps and EJ_GetEncounterInfoByIndex then
+        for _, challengeMapID in ipairs(maps) do
+            local name, _, _, _, _, mapID = C_ChallengeMode.GetMapUIInfo(challengeMapID)
+            if name then
+                local dungeon = { name = name, bosses = {} }
+                local instanceID = mapID and C_EncounterJournal and C_EncounterJournal.GetInstanceForGameMap
+                    and C_EncounterJournal.GetInstanceForGameMap(mapID)
+                if instanceID and instanceID > 0 then ReadBosses(dungeon, instanceID) end
+                list[#list + 1] = dungeon
+                fromSeason = true
+            end
+        end
+    end
+
+    if not fromSeason and EJ_GetNumTiers and EJ_GetNumTiers() > 0 then
+        EJ_SelectTier(EJ_GetNumTiers())
+        local i = 1
+        while true do
+            local instanceID, instanceName = EJ_GetInstanceByIndex(i, false)
+            if not instanceID then break end
+            local dungeon = { name = instanceName, bosses = {} }
+            ReadBosses(dungeon, instanceID)
+            list[#list + 1] = dungeon
+            i = i + 1
+        end
+    end
+
+    table.sort(list, function(a, b) return a.name < b.name end)
+    if fromSeason then season = list end
+    return list
+end
+
+-- Walk a boss's journal section tree and collect everything with a spellID.
+local function CollectBossAbilities(boss)
+    if boss.abilities then return boss.abilities end
+    local out, seen = {}, {}
+    local queue = { boss.root }
+    while #queue > 0 do
+        local sectionID = table.remove(queue, 1)
+        local info = sectionID and C_EncounterJournal.GetSectionInfo(sectionID)
+        if info then
+            if info.spellID and info.spellID > 0 and not seen[info.spellID] then
+                seen[info.spellID] = true
+                out[#out + 1] = { spellID = info.spellID, name = info.title, icon = info.abilityIcon }
+            end
+            if info.firstChildSectionID then queue[#queue + 1] = info.firstChildSectionID end
+            if info.siblingSectionID then queue[#queue + 1] = info.siblingSectionID end
+        end
+    end
+    boss.abilities = out
+    return out
+end
+
+-- Sequences saved before 2.2 carry no boss. Attach them to a boss of the
+-- rotation by spell ID, else by the "Boss - Ability" name prefix. This only
+-- groups them in the list; such a guess never restricts when they fire.
+local bindTried = {}
+
+local function BindSequences(dungeons)
+    for _, seq in ipairs(DB.sequences) do
+        if not seq.journalID and not bindTried[seq] then
+            bindTried[seq] = true
+            local id = tonumber(seq.spellID)
+            local prefix = seq.name and seq.name:match("^(.-)%s+%-%s+")
+            prefix = prefix and #prefix >= 4 and prefix:lower() or nil
+            local found, byName
+            for _, dungeon in ipairs(dungeons) do
+                for _, boss in ipairs(dungeon.bosses) do
+                    if id and id ~= 0 and not found then
+                        for _, ab in ipairs(CollectBossAbilities(boss)) do
+                            if ab.spellID == id then found = boss break end
+                        end
+                    end
+                    if not byName and prefix and boss.name:lower():find(prefix, 1, true) then
+                        byName = boss
+                    end
+                end
+            end
+            found = found or byName
+            if found then seq.journalID = found.journalID end
+        end
+    end
+end
+
+-- ---------- Left panel: dungeon -> boss -> configured sequences ----------
 
 local listLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 listLabel:SetPoint("TOPLEFT", 24, -70)
-listLabel:SetText("Boss abilities")
+listLabel:SetText("Mythic+ season")
 
 local listBg = CreateFrame("Frame", nil, panel, "BackdropTemplate")
 listBg:SetPoint("TOPLEFT", 18, -88)
@@ -705,14 +825,42 @@ local listContent = CreateFrame("Frame", nil, listScroll)
 listContent:SetSize(190, 10)
 listScroll:SetScrollChild(listContent)
 
+local ROW_HEIGHT = 22
+local OTHER = "\1other" -- key of the group for sequences without a boss of the rotation
+local PLUS_ICON = "|TInterface\\Buttons\\UI-PlusButton-Up:14|t "
+local MINUS_ICON = "|TInterface\\Buttons\\UI-MinusButton-Up:14|t "
+
 local listButtons = {}
+local expanded = {}          -- dungeon name (or OTHER) -> true while unfolded
+local expandSelected = true  -- unfold the group of the selected sequence on the next refresh
+local UpdateList, OpenBossMenu, CreateBlank -- assigned further down
+
+local function GroupOf(seq)
+    local boss = seq and seq.journalID and bossByJournalID[seq.journalID]
+    return boss and boss.dungeon or OTHER, boss
+end
+
+local function OnListRowClick(self)
+    local row = self.row
+    if not row then return end
+    if row.kind == "dungeon" then
+        expanded[row.key] = not expanded[row.key] or nil
+        UpdateList()
+    elseif row.kind == "boss" then
+        OpenBossMenu(self, row.boss)
+    elseif row.kind == "seq" then
+        Save()
+        selected = row.index
+        Refresh()
+    end
+end
 
 local function GetListButton(i)
     local b = listButtons[i]
     if not b then
         b = CreateFrame("Button", nil, listContent)
-        b:SetSize(190, 24)
-        b:SetPoint("TOPLEFT", 0, -(i-1)*26)
+        b:SetSize(190, ROW_HEIGHT)
+        b:SetPoint("TOPLEFT", 0, -(i-1)*ROW_HEIGHT)
 
         b.sel = b:CreateTexture(nil, "BACKGROUND")
         b.sel:SetAllPoints()
@@ -722,47 +870,129 @@ local function GetListButton(i)
         hl:SetAllPoints()
         hl:SetColorTexture(1, 1, 1, 0.1)
 
-        b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        b.text:SetPoint("LEFT", 6, 0)
-        b.text:SetPoint("RIGHT", -4, 0)
+        b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         b.text:SetJustifyH("LEFT")
         b.text:SetWordWrap(false)
 
-        b:SetScript("OnClick", function(self)
-            Save()
-            selected = self.index
-            Refresh()
+        -- "+" on boss rows (new sequence for that boss) and on the Other header.
+        b.plus = CreateFrame("Button", nil, b, "UIPanelButtonTemplate")
+        b.plus:SetSize(20, 18)
+        b.plus:SetPoint("RIGHT", -1, 0)
+        b.plus:SetText("+")
+        b.plus:SetScript("OnClick", function(self)
+            local row = self:GetParent().row
+            if not row then return end
+            if row.kind == "boss" then
+                OpenBossMenu(self, row.boss)
+            else
+                CreateBlank()
+            end
         end)
+
+        b:SetScript("OnClick", OnListRowClick)
         listButtons[i] = b
     end
     return b
 end
 
-local function UpdateList()
-    if not DB then return end
+local function BuildTree()
+    local dungeons = BuildSeason()
+    BindSequences(dungeons)
+
+    local byBoss, other = {}, {}
     for i, seq in ipairs(DB.sequences) do
-        local b = GetListButton(i)
-        b.index = i
-        local name = seq.name
-        if not name or name == "" then name = "Sequence " .. i end
-        if seq.enabled == false then
-            b.text:SetText("|cff888888" .. name .. " (off)|r")
+        local _, boss = GroupOf(seq)
+        if boss then
+            byBoss[boss] = byBoss[boss] or {}
+            table.insert(byBoss[boss], i)
         else
-            b.text:SetText(name)
+            other[#other + 1] = i
         end
-        b.sel:SetShown(i == selected)
+    end
+
+    if expandSelected then
+        expandSelected = false
+        expanded[GroupOf(DB.sequences[selected])] = true
+    end
+
+    local out = {}
+    for _, dungeon in ipairs(dungeons) do
+        local count = 0
+        for _, boss in ipairs(dungeon.bosses) do
+            count = count + (byBoss[boss] and #byBoss[boss] or 0)
+        end
+        out[#out + 1] = { kind = "dungeon", key = dungeon.name, name = dungeon.name, count = count }
+        if expanded[dungeon.name] then
+            for _, boss in ipairs(dungeon.bosses) do
+                out[#out + 1] = { kind = "boss", boss = boss }
+                for _, index in ipairs(byBoss[boss] or {}) do
+                    out[#out + 1] = { kind = "seq", index = index, boss = boss }
+                end
+            end
+            if #dungeon.bosses == 0 then
+                out[#out + 1] = { kind = "note", name = "No Encounter Journal data" }
+            end
+        end
+    end
+    out[#out + 1] = { kind = "dungeon", key = OTHER, name = "Other", count = #other }
+    if expanded[OTHER] then
+        for _, index in ipairs(other) do
+            out[#out + 1] = { kind = "seq", index = index }
+        end
+    end
+    return out
+end
+
+function UpdateList()
+    if not DB then return end
+    local tree = BuildTree()
+    for i, row in ipairs(tree) do
+        local b = GetListButton(i)
+        b.row = row
+        local indent, label = 4, ""
+        if row.kind == "dungeon" then
+            label = (expanded[row.key] and MINUS_ICON or PLUS_ICON) .. row.name
+            if row.count > 0 then
+                label = label .. (" |cff00ff98(%d)|r"):format(row.count)
+            end
+        elseif row.kind == "boss" then
+            indent = 20
+            label = "|cffffd100" .. row.boss.name .. "|r"
+        elseif row.kind == "seq" then
+            indent = 34
+            local seq = DB.sequences[row.index]
+            local name = seq.name
+            if not name or name == "" then name = "Sequence " .. row.index end
+            -- Under its boss the "Boss - " prefix of the name is noise.
+            if row.boss then name = name:gsub("^.-%s+%-%s+", "", 1) end
+            if seq.enabled == false then
+                label = "|cff888888" .. name .. " (off)|r"
+            else
+                label = name
+            end
+        else
+            indent = 20
+            label = "|cff888888" .. row.name .. "|r"
+        end
+        local hasPlus = row.kind == "boss" or row.key == OTHER
+        b.text:ClearAllPoints()
+        b.text:SetPoint("LEFT", indent, 0)
+        b.text:SetPoint("RIGHT", hasPlus and -24 or -4, 0)
+        b.text:SetText(label)
+        b.plus:SetShown(hasPlus)
+        b.sel:SetShown(row.kind == "seq" and row.index == selected)
         b:Show()
     end
-    for i = #DB.sequences + 1, #listButtons do
+    for i = #tree + 1, #listButtons do
         listButtons[i]:Hide()
     end
-    listContent:SetHeight(math.max(#DB.sequences * 26, 10))
+    listContent:SetHeight(math.max(#tree * ROW_HEIGHT, 10))
 end
 
 local addBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
 addBtn:SetSize(108, 26)
 addBtn:SetPoint("TOPLEFT", listBg, "BOTTOMLEFT", 0, -8)
-addBtn:SetText("New")
+addBtn:SetText("New blank")
 
 local delBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
 delBtn:SetSize(108, 26)
@@ -1108,6 +1338,13 @@ function Refresh()
     local seq = Current()
     if not seq then return end
 
+    local group, boss = GroupOf(seq)
+    if boss then
+        sub:SetText(("%s  -  |cffffd100%s|r"):format(group, boss.name))
+    else
+        sub:SetText("Not assigned to a boss of the current Mythic+ season.")
+    end
+
     nameEdit:SetText(seq.name or "")
     matchEdit:SetText(seq.match or "")
     idEdit:SetText(tostring(seq.spellID or ""))
@@ -1148,113 +1385,66 @@ function Save()
     Print("Saved " .. ((seq.name ~= "" and seq.name) or "sequence"))
 end
 
--- ---------- New sequence: Dungeon -> Boss -> Ability from the Encounter Journal ----------
-
-local dungeonCache
-
-local function BuildDungeonCache()
-    if dungeonCache then return dungeonCache end
-    dungeonCache = {}
-    local numTiers = EJ_GetNumTiers and EJ_GetNumTiers() or 0
-    if numTiers == 0 then return dungeonCache end
-    EJ_SelectTier(numTiers) -- latest expansion tier
-    local i = 1
-    while true do
-        local instanceID, instanceName = EJ_GetInstanceByIndex(i, false)
-        if not instanceID then break end
-        local dungeon = { id = instanceID, name = instanceName, bosses = {} }
-        EJ_SelectInstance(instanceID)
-        local j = 1
-        while true do
-            local bossName, _, _, rootSectionID = EJ_GetEncounterInfoByIndex(j, instanceID)
-            if not bossName then break end
-            dungeon.bosses[#dungeon.bosses + 1] = { name = bossName, root = rootSectionID }
-            j = j + 1
-        end
-        dungeonCache[#dungeonCache + 1] = dungeon
-        i = i + 1
-    end
-    return dungeonCache
-end
-
--- Walk a boss's journal section tree and collect everything with a spellID.
-local function CollectBossAbilities(boss)
-    if boss.abilities then return boss.abilities end
-    local out, seen = {}, {}
-    local queue = { boss.root }
-    while #queue > 0 do
-        local sectionID = table.remove(queue, 1)
-        local info = sectionID and C_EncounterJournal.GetSectionInfo(sectionID)
-        if info then
-            if info.spellID and info.spellID > 0 and not seen[info.spellID] then
-                seen[info.spellID] = true
-                out[#out + 1] = { spellID = info.spellID, name = info.title, icon = info.abilityIcon }
-            end
-            if info.firstChildSectionID then queue[#queue + 1] = info.firstChildSectionID end
-            if info.siblingSectionID then queue[#queue + 1] = info.siblingSectionID end
-        end
-    end
-    boss.abilities = out
-    return out
-end
+-- ---------- New sequence: blank, or for a boss from its journal abilities ----------
 
 local function AddSequence(seq)
     Save()
     local n = #DB.sequences + 1
     DB.sequences[n] = seq
     selected = n
+    expandSelected = true
     Refresh()
 end
 
-local function CreateBlank()
-    AddSequence({
+-- boss and ab are optional: without a boss the sequence lands in "Other",
+-- without an ability it starts with empty matching fields.
+local function NewSequence(boss, ab)
+    local seq = {
         name = "New Sequence " .. (#DB.sequences + 1),
-        match = "",
-        spellID = 0,
+        match = ab and ab.name or "",
+        spellID = ab and ab.spellID or 0,
         lead = 5,
         duration = 2.5,
         enabled = true,
         texts = {},
-    })
+    }
+    if boss then
+        seq.name = boss.name .. " - " .. (ab and ab.name or "new ability")
+        seq.journalID = boss.journalID
+        -- Chosen by the user, so the sequence may be limited to this encounter.
+        if type(boss.encounterID) == "number" and boss.encounterID > 0 then
+            seq.encounterID = boss.encounterID
+        end
+    end
+    AddSequence(seq)
 end
 
-local function CreateFromAbility(boss, ab)
-    AddSequence({
-        name = boss.name .. " - " .. ab.name,
-        match = ab.name,
-        spellID = ab.spellID,
-        lead = 5,
-        duration = 2.5,
-        enabled = true,
-        texts = {},
-    })
+function CreateBlank()
+    NewSequence()
 end
 
-addBtn:SetScript("OnClick", function(self)
+function OpenBossMenu(anchor, boss)
     if not (MenuUtil and MenuUtil.CreateContextMenu) then
-        CreateBlank()
+        NewSequence(boss)
         return
     end
-    MenuUtil.CreateContextMenu(self, function(_, root)
-        root:CreateTitle("New boss ability")
-        root:CreateButton("Blank sequence", CreateBlank)
-        for _, dungeon in ipairs(BuildDungeonCache()) do
-            local dSub = root:CreateButton(dungeon.name)
-            for _, boss in ipairs(dungeon.bosses) do
-                local bSub = dSub:CreateButton(boss.name)
-                local abilities = CollectBossAbilities(boss)
-                if #abilities == 0 then
-                    bSub:CreateTitle("No journal abilities")
-                end
-                for _, ab in ipairs(abilities) do
-                    bSub:CreateButton(("|T%d:16|t %s"):format(ab.icon or 134400, ab.name), function()
-                        CreateFromAbility(boss, ab)
-                    end)
-                end
-            end
+    MenuUtil.CreateContextMenu(anchor, function(_, root)
+        if root.SetScrollMode then root:SetScrollMode(480) end
+        root:CreateTitle(boss.name)
+        root:CreateButton("Blank sequence", function() NewSequence(boss) end)
+        local abilities = CollectBossAbilities(boss)
+        if #abilities == 0 then
+            root:CreateTitle("No journal abilities")
+        end
+        for _, ab in ipairs(abilities) do
+            root:CreateButton(("|T%d:16|t %s"):format(ab.icon or 134400, ab.name), function()
+                NewSequence(boss, ab)
+            end)
         end
     end)
-end)
+end
+
+addBtn:SetScript("OnClick", CreateBlank)
 
 delBtn:SetScript("OnClick", function()
     if #DB.sequences <= 1 then
@@ -1263,6 +1453,7 @@ delBtn:SetScript("OnClick", function()
     end
     table.remove(DB.sequences, selected)
     if selected > #DB.sequences then selected = #DB.sequences end
+    expandSelected = true
     -- Counters and queued alerts are indexed by sequence position.
     Reset()
     Refresh()
@@ -1441,6 +1632,8 @@ f:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         InitDB()
         ApplyDisplaySettings()
         UpdateMinimapButton()
+        -- Ask for the Mythic+ rotation early so the editor has it when opened.
+        if C_MythicPlus and C_MythicPlus.RequestMapInfo then C_MythicPlus.RequestMapInfo() end
         if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
             C_ChatInfo.RegisterAddonMessagePrefix(CHAT_PREFIX)
         end
@@ -1469,9 +1662,11 @@ f:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         Reset()
     elseif event == "ENCOUNTER_START" then
         inEncounter = true
+        currentEncounterID = (not issecret(arg1) and type(arg1) == "number") and arg1 or nil
         Reset()
     elseif event == "ENCOUNTER_END" then
         inEncounter = false
+        currentEncounterID = nil
         Reset()
     end
 end)
