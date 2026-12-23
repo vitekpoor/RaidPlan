@@ -70,6 +70,8 @@ Counting:
 
 ## Changelog
 
+- **2.0.1** – toc: `LittleWigs` removed from `OptionalDeps`. It is load-on-demand, and an optional
+  dependency made the client load it at login before BigWigs_Core, which broke LittleWigs.
 - **2.0.0** – moved into the RaidPlan repo; client 12.1.7: secret-value safe bar handling,
   per-bar tracking for timeline-driven BigWigs bars (queued casts, stop / pause / resume),
   color picker cancel restores the color, toc for 12.1.5 / 12.1.7 / 12.2.0.
