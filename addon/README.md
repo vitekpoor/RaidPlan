@@ -1,3 +1,9 @@
+# WoW addons
+
+Two addons live here: **ES Attendance** (below) and **Boss Sequence Alerts**
+(`BossSequenceAlerts/`, per-cast cooldown alerts driven by BigWigs bars, see
+[BossSequenceAlerts/README.md](BossSequenceAlerts/README.md), install with `install_bsa.bat`).
+
 # ES Attendance – WoW addon
 
 In-game roster check for the raid leader. The addon knows every player from the guild

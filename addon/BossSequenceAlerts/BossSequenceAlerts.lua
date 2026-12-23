@@ -1,6 +1,11 @@
 local ADDON = ...
 local floor = math.floor
 
+-- Midnight (12.x) hands addons "secret" values during encounters (e.g. the
+-- spell name of a Blizzard timeline event). Any string/compare operation on
+-- one is an error, so everything coming from outside is checked first.
+local issecret = issecretvalue or function() return false end
+
 -- Set in InitDB() once ADDON_LOADED fires; SavedVariables are not available
 -- yet while this file is executing, so caching the global here would capture
 -- a throwaway table that WoW later replaces with the data loaded from disk.
@@ -215,6 +220,9 @@ end
 -- clients (ADDON_ACTION_BLOCKED) - addons may only post real chat from a
 -- hardware event. So the announce prints locally and broadcasts over the
 -- addon message channel; party members running BSA see it in their chat.
+-- Since 12.0 addon messages are also locked down during boss encounters and
+-- Mythic+ runs (SendAddonMessage returns AddOnMessageLockdown and sends
+-- nothing), so in practice only the local print is left there.
 local CHAT_PREFIX = "BSAlerts"
 
 local function AnnounceChannel()
@@ -251,11 +259,16 @@ local function Announce(seq, n, castTime)
     end
 end
 
-local counts = {}
+local counts = {}      -- per-sequence number of casts counted so far
+local shownCount = {}  -- per-sequence highest cast number whose alert already fired
 local timers = {}
-local delayedTimers = {} -- pending "show after delay" timers, cancelled on Reset
-local lastMatch = {}     -- per-sequence GetTime of the last counted match
-local pendingShows = {}  -- per-sequence {timer, n} of a scheduled, not-yet-shown alert
+local lastMatch = {}   -- per-sequence { id, t } of the last counted bar
+-- Alerts scheduled but not shown yet: pending[sequenceIndex][barText] =
+-- { n = cast number, seq = sequence, castTime = expected cast (GetTime),
+--   timer = C_Timer handle, paused = seconds left while the bar is paused }.
+-- Keyed by the bar text because BigWigs queues several casts of one ability
+-- at once ("Tail (1)" in 20s and "Tail (2)" in 90s are both added on pull).
+local pending = {}
 local inEncounter = false
 local anchorMode = false
 
@@ -393,15 +406,16 @@ display:SetScript("OnDragStop", function(self)
 end)
 
 local function Reset()
-    wipe(counts)
-    wipe(lastMatch)
-    wipe(pendingShows)
-    -- Cancel pending delayed alerts so a queued text can't pop up after a
-    -- wipe/kill (Cancel on an already-fired timer is a safe no-op).
-    for i = #delayedTimers, 1, -1 do
-        delayedTimers[i]:Cancel()
-        delayedTimers[i] = nil
+    -- Cancel pending alerts so a queued text can't pop up after a wipe/kill.
+    for _, list in pairs(pending) do
+        for _, entry in pairs(list) do
+            if entry.timer then entry.timer:Cancel() end
+        end
     end
+    wipe(pending)
+    wipe(counts)
+    wipe(shownCount)
+    wipe(lastMatch)
     Hide()
 end
 
@@ -427,83 +441,192 @@ local function Matches(seq, key, message)
     return false
 end
 
+-- ---------- BigWigs bar tracking ----------
+--
 -- BigWigs starts a countdown bar for each upcoming boss ability; hooking the
 -- bar (instead of the cast message) lets us alert BEFORE the ability happens:
 -- the alert fires seq.lead seconds before the bar expires.
+--
+-- On 12.x the bars are driven by Blizzard's encounter timeline. A module with
+-- custom timers (BigWigs "enhanced" timers mode) sends
+--   BigWigs_StartBar(module, spellId, "Name (count)", seconds, ...)
+-- with plain values we can match. Without custom timers BigWigs forwards the
+-- raw timeline event: key is nil and the spell name is a secret value, so
+-- such a bar cannot be matched to a sequence at all.
+
+local function FireAlert(index, seq, n, castTime)
+    if (shownCount[index] or 0) < n then shownCount[index] = n end
+    local msg = BuildCastText(seq, n)
+    if msg and msg ~= "" then
+        Show(msg, tonumber(seq.duration) or 2.5, castTime)
+        Announce(seq, n, castTime)
+    end
+end
+
+-- (Re)schedules the alert of a tracked bar that ends in `remaining` seconds.
+local function Arm(index, id, entry, remaining)
+    local lead = tonumber(entry.seq.lead) or 5
+    if entry.timer then
+        entry.timer:Cancel()
+        entry.timer = nil
+    end
+    entry.paused = nil
+    entry.castTime = GetTime() + remaining
+    local wait = remaining - lead
+    if wait > 0 then
+        -- Tracked even when this cast has no text configured, so a bar
+        -- restart is still recognized as the same cast.
+        pending[index] = pending[index] or {}
+        pending[index][id] = entry
+        entry.timer = C_Timer.NewTimer(wait, function()
+            entry.timer = nil
+            if pending[index] and pending[index][id] == entry then
+                pending[index][id] = nil
+            end
+            FireAlert(index, entry.seq, entry.n, entry.castTime)
+        end)
+    else
+        -- Bar is already inside the warn window; show now.
+        if pending[index] then pending[index][id] = nil end
+        FireAlert(index, entry.seq, entry.n, remaining > 0 and entry.castTime or nil)
+    end
+end
+
+local function ExpectedCast(entry, now)
+    if entry.paused then return now + entry.paused end
+    return entry.castTime or now
+end
+
+-- Cast numbers follow the order the casts are expected in, not the order
+-- the bars arrive in: when a later cast was announced first, the queued
+-- alerts of the sequence swap numbers.
+local function NumberEntry(index, entry, now)
+    counts[index] = (counts[index] or 0) + 1
+    entry.n = counts[index]
+    local list = pending[index]
+    if not list or not next(list) then return end
+    local entries, numbers = { entry }, { entry.n }
+    for _, other in pairs(list) do
+        entries[#entries + 1] = other
+        numbers[#numbers + 1] = other.n
+    end
+    table.sort(entries, function(a, b) return ExpectedCast(a, now) < ExpectedCast(b, now) end)
+    table.sort(numbers)
+    for i, e in ipairs(entries) do
+        e.n = numbers[i]
+    end
+end
+
+local secretHintShown = false
+
 local function OnBigWigsStartBar(_, module, key, text, barDuration)
     -- In Mythic+ LittleWigs also runs bars for trash packs; only count
     -- bars while a boss encounter is actually in progress.
     if not DB or not inEncounter then return end
-    -- Ignore cast-time bars ("<Ability>") that start when the cast begins;
-    -- we only want the countdown-to-next-cast bars.
-    if type(text) == "string" and text:find("^<") then return end
+    if issecret(barDuration) or type(barDuration) ~= "number" then return end
+    if issecret(key) then key = nil end
+    if issecret(text) or type(text) ~= "string" then text = nil end
+
+    -- The bar text identifies the bar in later stop/pause/resume messages.
+    local id = text or (key ~= nil and tostring(key)) or nil
+    if not id then
+        if not secretHintShown then
+            secretHintShown = true
+            Print("BigWigs sent a timer with a hidden (secret) ability name, which cannot be matched to a sequence. Alerts only work for bosses with BigWigs custom timers: keep BigWigs > Timeline timers on the enhanced mode.")
+        end
+        return
+    end
+    -- Ignore cast-time bars ("<Cast: Ability>") that start when the cast
+    -- begins; we only want the countdown-to-next-cast bars.
+    if text and text:find("^<") then return end
+
     local now = GetTime()
     for index, seq in ipairs(DB.sequences) do
         if seq.enabled ~= false and Matches(seq, key, text) then
-            local n
-            local pending = pendingShows[index]
-            if pending then
-                -- A bar for this cast is already scheduled and the alert has
-                -- not shown yet: the boss delayed the ability and BigWigs
-                -- restarted the bar. Re-time the SAME cast, don't count a new one.
-                pending.timer:Cancel()
-                pendingShows[index] = nil
-                n = pending.n
-                lastMatch[index] = now
-            elseif not lastMatch[index] or (now - lastMatch[index]) > 1 then
+            local entry = pending[index] and pending[index][id]
+            if not entry then
                 -- Guard against the same bar being announced twice at the
                 -- same moment so the sequence doesn't skip ahead.
-                lastMatch[index] = now
-                counts[index] = (counts[index] or 0) + 1
-                n = counts[index]
-            end
-
-            if n then
-                local msg = BuildCastText(seq, n)
-                local lead = tonumber(seq.lead) or 5
-                local duration = tonumber(seq.duration) or 2.5
-                local bar = tonumber(barDuration) or 0
-                local castTime = now + bar -- when the ability is expected to go off
-                local wait = bar - lead
-                if wait > 0 then
-                    -- Schedule even when this cast has no text configured, so
-                    -- a bar restart is still recognized as the same cast.
-                    local t = C_Timer.NewTimer(wait, function()
-                        pendingShows[index] = nil
-                        if msg and msg ~= "" then
-                            Show(msg, duration, castTime)
-                            Announce(seq, n, castTime)
-                        end
-                    end)
-                    pendingShows[index] = { timer = t, n = n }
-                    delayedTimers[#delayedTimers + 1] = t
-                elseif msg and msg ~= "" then
-                    -- Bar is already inside the warn window; show now.
-                    Show(msg, duration, bar > 0 and castTime or nil)
-                    Announce(seq, n, bar > 0 and castTime or nil)
+                local last = lastMatch[index]
+                if not (last and last.id == id and (now - last.t) <= 1) then
+                    entry = { seq = seq, castTime = now + barDuration }
+                    NumberEntry(index, entry, now)
                 end
+            end
+            -- An entry that was already pending means the boss delayed the
+            -- ability and BigWigs restarted the bar: re-time the SAME cast.
+            if entry then
+                local last = lastMatch[index] or {}
+                last.id, last.t = id, now
+                lastMatch[index] = last
+                Arm(index, id, entry, barDuration)
             end
         end
     end
 end
 
+-- A bar removed while its alert is still waiting belongs to a cast that will
+-- not happen (phase change, cancelled timeline event): drop the alert and
+-- give the cast number back.
+local function OnBigWigsStopBar(_, module, text)
+    if issecret(text) or type(text) ~= "string" then return end
+    local now = GetTime()
+    for index, list in pairs(pending) do
+        local entry = list[text]
+        -- With "Warn (s)" 0 the bar's natural end and our timer are due in
+        -- the same instant; let the timer win in that case.
+        if entry and (entry.paused or (entry.castTime - now) > 0.5) then
+            if entry.timer then entry.timer:Cancel() end
+            list[text] = nil
+            local highest = shownCount[index] or 0
+            for _, other in pairs(list) do
+                if other.n > highest then highest = other.n end
+            end
+            counts[index] = highest
+            lastMatch[index] = nil
+        end
+    end
+end
+
+local function OnBigWigsPauseBar(_, module, text)
+    if issecret(text) or type(text) ~= "string" then return end
+    local now = GetTime()
+    for _, list in pairs(pending) do
+        local entry = list[text]
+        if entry and not entry.paused then
+            if entry.timer then
+                entry.timer:Cancel()
+                entry.timer = nil
+            end
+            entry.paused = math.max(0, entry.castTime - now)
+        end
+    end
+end
+
+local function OnBigWigsResumeBar(_, module, text)
+    if issecret(text) or type(text) ~= "string" then return end
+    for index, list in pairs(pending) do
+        local entry = list[text]
+        if entry and entry.paused then
+            Arm(index, text, entry, entry.paused)
+        end
+    end
+end
+
 local registered = false
-local handler = {} -- callback owner table for CallbackHandler registration
+local handler = {} -- callback owner table for the BigWigs message registration
 
 local function RegisterBigWigs()
     if registered then return true end
 
     -- BigWigs core is load-on-demand (it loads when you enter an instance),
     -- so the BigWigs global does not exist at login. BigWigsLoader is always
-    -- loaded and relays BigWigs callbacks, making it the reliable hook for M+.
+    -- loaded and relays every BigWigs message, making it the reliable hook.
     if BigWigsLoader and type(BigWigsLoader.RegisterMessage) == "function" then
         BigWigsLoader.RegisterMessage(handler, "BigWigs_StartBar", OnBigWigsStartBar)
-        registered = true
-        return true
-    end
-
-    if BigWigs and type(BigWigs.RegisterMessage) == "function" then
-        BigWigs:RegisterMessage(ADDON, "BigWigs_StartBar", OnBigWigsStartBar)
+        BigWigsLoader.RegisterMessage(handler, "BigWigs_StopBar", OnBigWigsStopBar)
+        BigWigsLoader.RegisterMessage(handler, "BigWigs_PauseBar", OnBigWigsPauseBar)
+        BigWigsLoader.RegisterMessage(handler, "BigWigs_ResumeBar", OnBigWigsResumeBar)
         registered = true
         return true
     end
@@ -825,7 +948,12 @@ colorBtn:SetScript("OnClick", function()
             apply(ColorPickerFrame:GetColorRGB())
         end,
         cancelFunc = function(prev)
-            if prev then apply(prev.r, prev.g, prev.b) end
+            if ColorPickerFrame.GetPreviousValues then
+                -- 10.2.5+ passes nothing; the frame keeps the old color.
+                apply(ColorPickerFrame:GetPreviousValues())
+            elseif prev then
+                apply(prev.r, prev.g, prev.b)
+            end
         end,
     }
     if ColorPickerFrame.SetupColorPickerAndShow then
@@ -1135,22 +1263,27 @@ delBtn:SetScript("OnClick", function()
     end
     table.remove(DB.sequences, selected)
     if selected > #DB.sequences then selected = #DB.sequences end
-    wipe(counts)
+    -- Counters and queued alerts are indexed by sequence position.
+    Reset()
     Refresh()
 end)
+
+-- Shows the next cast of the selected sequence as if it landed "Warn (s)"
+-- from now, so the countdown can be previewed outside an encounter.
+local function TestNext()
+    local seq = Current()
+    if not seq then return end
+    counts[selected] = (counts[selected] or 0) + 1
+    local castTime = GetTime() + (tonumber(seq.lead) or 5)
+    FireAlert(selected, seq, counts[selected], castTime)
+end
 
 saveBtn:SetScript("OnClick", Save)
 closeBtn:SetScript("OnClick", function() Save(); panel:Hide() end)
 
 testBtn:SetScript("OnClick", function()
     Save()
-    local seq = Current()
-    counts[selected] = (counts[selected] or 0) + 1
-    local n = counts[selected]
-    -- Simulate a cast landing "Warn (s)" from now so the countdown shows too.
-    local castTime = GetTime() + (tonumber(seq.lead) or 5)
-    Show(BuildCastText(seq, n), tonumber(seq.duration) or 2.5, castTime)
-    Announce(seq, n, castTime)
+    TestNext()
 end)
 
 resetBtn:SetScript("OnClick", Reset)
@@ -1177,13 +1310,7 @@ SlashCmdList.BOSSSEQUENCEALERTS = function(msg)
         SetAnchorMode(false)
         Print("Anchor locked.")
     elseif msg == "test" then
-        local seq = Current()
-        if seq then
-            counts[selected] = (counts[selected] or 0) + 1
-            local castTime = GetTime() + (tonumber(seq.lead) or 5)
-            Show(BuildCastText(seq, counts[selected]), seq.duration, castTime)
-            Announce(seq, counts[selected], castTime)
-        end
+        TestNext()
     else
         Print("/bsa - open config")
         Print("/bsa reset - reset sequence counters")
@@ -1205,6 +1332,7 @@ f:RegisterEvent("CHAT_MSG_ADDON")
 f:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     if event == "CHAT_MSG_ADDON" then
         -- Show announces broadcast by other BSA users in the group.
+        if issecret(arg1) or issecret(arg2) or issecret(arg4) then return end
         if arg1 == CHAT_PREFIX and arg4 then
             local sender = Ambiguate and Ambiguate(arg4, "short") or arg4
             if sender ~= UnitName("player") then

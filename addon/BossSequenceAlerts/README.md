@@ -1,0 +1,79 @@
+# Boss Sequence Alerts
+
+WoW addon (retail, Midnight 12.1.x): shows a different text on every cast of a boss ability,
+a few seconds before the cast. Typical use: a defensive / external cooldown rotation
+("cast 1: personals, cast 2: Zephyr + Conduit, cast 3: AMZ …").
+
+The addon has no boss data of its own. It listens to the timer bars of **BigWigs / LittleWigs**
+and counts them per encounter, so it needs BigWigs (raids) or LittleWigs (dungeons) installed.
+
+## Install
+
+```bat
+addon\install_bsa.bat
+```
+
+copies `addon\BossSequenceAlerts` into `_retail_\Interface\AddOns\BossSequenceAlerts`, then
+`/reload` in game. Settings live in `WTF\Account\<acc>\SavedVariables\BossSequenceAlerts.lua`
+and are kept across updates.
+
+## In game
+
+`/bsa` opens the editor (also `/bossseq`).
+
+- **Left panel** – saved boss abilities ("sequences"). *New* offers Dungeon → Boss → Ability
+  from the Encounter Journal (current tier) or a blank sequence; *Delete* removes the selected one.
+- **Name / Ability text match / Spell ID** – how a BigWigs bar is recognized, see *Matching*.
+- **Warn (s)** – how many seconds before the cast the alert appears. **Display sec** – how long
+  it stays after the cast starts. **Enabled**, **Party msg** (see *Limits*).
+- **Text style** – font size, face, outline, color; *Unlock anchor* shows a draggable placeholder.
+- **Cast rows 1–20** – per cast up to 8 abilities picked from the `+` menu (defensives and
+  externals of all classes, shown as icon + name) and a free custom text.
+- **Test next** previews the next cast of the selected sequence, **Reset** clears the counters.
+
+The alert is a list (one ability per line) with a live countdown line on top.
+
+Commands: `/bsa`, `/bsa test`, `/bsa reset`, `/bsa hide`, `/bsa anchor`, `/bsa lock`.
+
+## Matching
+
+A bar belongs to a sequence when
+
+- its BigWigs option key equals **Spell ID**, or
+- its text contains **Ability text match** (case-insensitive substring).
+
+BigWigs renames many abilities on the bar ("Mephitic Thrash" is shown as "Sweep"), so the
+spell ID is the reliable one; the text match has to be what the bar actually says in your
+client language. Cast-duration bars (`<Cast: …>`) are ignored.
+
+Counting:
+
+- Counters start at 1 on every pull (`ENCOUNTER_START`) and are cleared on wipe/kill and when a
+  keystone starts. Bars outside an encounter (M+ trash) are ignored.
+- BigWigs queues several casts at once (cast 1 in 20 s and cast 2 in 90 s are both announced on
+  pull). Each bar is tracked by its text; cast numbers follow the expected cast time, not the
+  order the bars arrive in.
+- A bar restarted with the same text before its alert showed is the same cast, re-timed.
+- A bar removed before its alert showed (phase change, cancelled timer) gives its number back.
+- Paused / resumed bars pause and resume the alert.
+
+## Limits of the 12.x client
+
+- **Secret values.** During encounters the game hides most combat data from addons. BigWigs
+  modules with *custom timers* (current raids and dungeons) send bars with a plain spell ID and
+  text, and those work. For a boss without custom timers, or with BigWigs → Timeline timers set
+  to anything other than the enhanced mode, BigWigs only forwards the Blizzard timeline event
+  whose name is secret: such a bar cannot be matched and the addon says so once per session.
+- **Party msg.** Addons cannot post real chat without a key press, and since 12.0 addon messages
+  are locked down during boss encounters and Mythic+ runs. The announce therefore prints in your
+  own chat frame; the broadcast to other BSA users only gets through outside of that lockdown.
+
+## Changelog
+
+- **2.0.0** – moved into the RaidPlan repo; client 12.1.7: secret-value safe bar handling,
+  per-bar tracking for timeline-driven BigWigs bars (queued casts, stop / pause / resume),
+  color picker cancel restores the color, toc for 12.1.5 / 12.1.7 / 12.2.0.
+- **1.9.x** – *New* from the Encounter Journal; party announce over the addon channel.
+- **1.7.0** – live countdown line. **1.6.0** – pre-warning from BigWigs bars (*Warn (s)*).
+- **1.5.0** – ability dropdowns per cast. **1.4.0** – ability list panel.
+- **1.3.0** – movable anchor and text style. **1.2.0** – Mythic+ support via BigWigsLoader.
