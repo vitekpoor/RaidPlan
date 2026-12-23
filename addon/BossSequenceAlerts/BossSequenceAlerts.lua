@@ -1,5 +1,6 @@
 local ADDON = ...
 local floor = math.floor
+local VERSION = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version") or "?"
 
 -- Midnight (12.x) hands addons "secret" values during encounters (e.g. the
 -- spell name of a Blizzard timeline event). Any string/compare operation on
@@ -65,6 +66,10 @@ end
 -- ---------- Ability database (externals / defensives per class) ----------
 
 local ABILITY_MENU = {
+    -- Items first so they are not lost among the classes.
+    { name = "Trinkets", color = "FFFFFF", abilities = {
+        { id = -270162, name = "Soulcoiler Ritual Vessel", icon = "Interface\\Icons\\inv_121_trinket_raid_ulatek_ritualvessel" },
+    }},
     { name = "Death Knight", color = "C41E3A", abilities = {
         { id = 51052,  name = "Anti-Magic Zone" },
         { id = 48707,  name = "Anti-Magic Shell" },
@@ -153,9 +158,6 @@ local ABILITY_MENU = {
     { name = "Warlock", color = "8788EE", abilities = {
         { id = 104773, name = "Unending Resolve" },
         { id = 108416, name = "Dark Pact" },
-    }},
-    { name = "Trinkets", color = "A335EE", abilities = {
-        { id = -270162, name = "Soulcoiler Ritual Vessel", icon = "Interface\\Icons\\inv_121_trinket_raid_ulatek_ritualvessel" },
     }},
     { name = "Warrior", color = "C69B6D", abilities = {
         { id = 97462,  name = "Rallying Cry" },
@@ -681,7 +683,7 @@ panel:SetScript("OnDragStop", panel.StopMovingOrSizing)
 
 local title = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
 title:SetPoint("TOP", 0, -18)
-title:SetText("Boss Sequence Alerts")
+title:SetText("Boss Sequence Alerts  |cff888888v" .. VERSION .. "|r")
 
 local sub = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 sub:SetPoint("TOP", 0, -48)
@@ -1663,7 +1665,7 @@ f:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             C_ChatInfo.RegisterAddonMessagePrefix(CHAT_PREFIX)
         end
         if RegisterBigWigs() then
-            Print("Loaded. Type /bsa to configure.")
+            Print(("v%s loaded. Type /bsa to configure."):format(VERSION))
         else
             Print("BigWigs not detected yet. Will hook it when it loads (it loads on entering an instance).")
         end

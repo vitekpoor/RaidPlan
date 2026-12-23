@@ -77,6 +77,7 @@ Counting:
 
 ## Changelog
 
+- **2.3.1** – *Trinkets* moved to the top of the ability menu; version shown in the window title.
 - **2.3.0** – items in the ability menu (group *Trinkets*: Soulcoiler Ritual Vessel).
 - **2.2.1** – Avenging Wrath in the paladin ability menu.
 - **2.2.0** – left panel is a tree: Mythic+ season dungeons → bosses → their sequences; sequences
