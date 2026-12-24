@@ -1431,7 +1431,7 @@ end)
 
 local rowsLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 rowsLabel:SetPoint("TOPLEFT", 260, -196)
-rowsLabel:SetText("Cast   Time            Abilities (click an icon to remove)                                    Custom text")
+rowsLabel:SetText("Cast    Time             Abilities (click an icon to remove)                                    Custom text")
 
 local scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
 scroll:SetPoint("TOPLEFT", 258, -218)
@@ -1445,12 +1445,51 @@ local MAX_ABILITIES_PER_CAST = 8
 
 -- When cast n happens, in seconds after the pull: from the log the preset
 -- was built from, else as seen in our own last pull. Second return: source.
+-- Timers.lua: cast times of every boss bar, generated from Warcraft Logs.
+local function TimerTable(seq)
+    local all = BossSequenceAlertsTimers
+    if type(all) ~= "table" then return end
+    local eid = seq.encounterID
+    if not eid then
+        local boss = seq.journalID and bossByJournalID[seq.journalID]
+        eid = boss and boss.encounterID
+    end
+    local bars = eid and all[eid]
+    if not bars then return end
+    local id = tonumber(seq.spellID)
+    if id and bars[id] then return bars[id].times end
+    local match = seq.match and seq.match ~= "" and seq.match:lower()
+    if match then
+        for _, bar in pairs(bars) do
+            local name = bar.name and bar.name:lower()
+            if name and name ~= "" and (name == match or name:find(match, 1, true) or match:find(name, 1, true)) then
+                return bar.times
+            end
+        end
+    end
+end
+
+-- Priority: typed in by the user, the log the preset came from, Timers.lua,
+-- our own last pull. Second return: the source.
 local function CastTime(seq, n)
     if not seq then return end
-    local t = seq.times and seq.times[n]
+    local t = seq.myTimes and seq.myTimes[n]
+    if t then return t, "edit" end
+    t = seq.times and seq.times[n]
+    if t then return t, "log" end
+    local timers = TimerTable(seq)
+    t = timers and timers[n]
     if t then return t, "log" end
     t = seq.seen and seq.seen[n]
     if t then return t, "seen" end
+end
+
+-- "1:25", "85" or "85.5" -> seconds
+local function ParseTime(text)
+    text = strtrim(text or "")
+    local m, sec = text:match("^(%d+):(%d+%.?%d*)$")
+    if m then return tonumber(m) * 60 + tonumber(sec) end
+    return tonumber(text)
 end
 
 local baseCooldowns = {}
@@ -1486,7 +1525,13 @@ local function RefreshRowIcons(i)
     local t, from = CastTime(seq, i)
     if t then
         row.time:SetText(("%d:%02d"):format(math.floor(t / 60), math.floor(t % 60)))
-        if from == "log" then row.time:SetTextColor(1, 1, 1) else row.time:SetTextColor(0.6, 0.8, 1) end
+        if from == "edit" then
+            row.time:SetTextColor(1, 0.82, 0)
+        elseif from == "log" then
+            row.time:SetTextColor(1, 1, 1)
+        else
+            row.time:SetTextColor(0.6, 0.8, 1)
+        end
     else
         row.time:SetText("")
     end
@@ -1584,13 +1629,47 @@ for i=1, 20 do
     num:SetText(i .. ".")
 
     local add = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
-    local time = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    time:SetSize(44, 28)
-    time:SetPoint("TOPLEFT", 36, -(i-1)*30)
-    time:SetJustifyH("LEFT")
+    -- When the cast happens after the pull. Pre-filled, type to override
+    -- (m:ss or seconds); empty the field to go back to the pre-filled time.
+    local time = MakeEdit(content, 42, 26)
+    time:SetPoint("TOPLEFT", 40, -(i-1)*30)
+    time:SetFontObject(GameFontHighlightSmall)
+    time:SetMaxLetters(6)
+    time.cast = i
+    local function CommitTime(self)
+        local seq = Current()
+        if not seq then return end
+        local typed = strtrim(self:GetText() or "")
+        local shown = CastTime(seq, self.cast)
+        local shownText = shown and ("%d:%02d"):format(math.floor(shown / 60), math.floor(shown % 60)) or ""
+        if typed ~= shownText then
+            local t = ParseTime(typed)
+            seq.myTimes = seq.myTimes or {}
+            seq.myTimes[self.cast] = t -- nil when emptied or unreadable
+            if not next(seq.myTimes) then seq.myTimes = nil end
+        end
+        for r = 1, 20 do RefreshRowIcons(r) end
+    end
+    time:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    time:SetScript("OnEscapePressed", function(self) self:SetText("\1") self:ClearFocus() end)
+    time:SetScript("OnEditFocusLost", function(self)
+        if self:GetText() == "\1" then
+            for r = 1, 20 do RefreshRowIcons(r) end -- Escape: put the old time back
+        else
+            CommitTime(self)
+        end
+    end)
+    time:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Time of this cast after the pull")
+        GameTooltip:AddLine("White: from Warcraft Logs. Blue: seen in your last pull. Yellow: typed by you.", 1, 1, 1, true)
+        GameTooltip:AddLine("Type m:ss or seconds to change it; empty the field to restore the pre-filled time.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    time:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-    add:SetSize(36, 24)
-    add:SetPoint("TOPLEFT", 84, -(i-1)*30 - 2)
+    add:SetSize(32, 24)
+    add:SetPoint("TOPLEFT", 88, -(i-1)*30 - 2)
     add:SetText("+")
     add.cast = i
     add:SetScript("OnClick", OpenAbilityMenu)
