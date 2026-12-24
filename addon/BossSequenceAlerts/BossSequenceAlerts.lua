@@ -1717,7 +1717,9 @@ viewBtn:SetSize(100, 22)
 viewBtn:SetPoint("TOPRIGHT", -30, -192)
 
 do
-    local PPS = 3.2          -- pixels per second
+    local MIN_PPS = 3.2      -- pixels per second; grows when the window is wider than the fight
+    local PPS = MIN_PPS
+    local ICON = 16          -- planned abilities are stacked under each other
     local PAD = 12           -- canvas padding left of 0:00
     local LABEL_W = 150
     local AXIS_H = 18
@@ -1733,7 +1735,7 @@ do
 
     local frame = CreateFrame("Frame", nil, panel, "BackdropTemplate")
     frame:SetPoint("TOPLEFT", 258, -218)
-    frame:SetSize(714, HEIGHT)
+    frame:SetPoint("BOTTOMRIGHT", panel, "TOPRIGHT", -28, -218 - HEIGHT)
     frame:SetBackdrop({
         bgFile = "Interface/ChatFrame/ChatFrameBackground",
         edgeFile = "Interface/Tooltips/UI-Tooltip-Border",
@@ -1753,12 +1755,31 @@ do
     local canvas = CreateFrame("Frame", nil, scrollf)
     canvas:SetSize(800, HEIGHT - 8)
     scrollf:SetScrollChild(canvas)
+    -- Lane names: scroll up and down together with the lanes.
+    local labelScroll = CreateFrame("ScrollFrame", nil, frame)
+    labelScroll:SetPoint("TOPLEFT", 4, -4)
+    labelScroll:SetPoint("BOTTOMLEFT", 4, 4)
+    labelScroll:SetWidth(LABEL_W - 4)
+    local labelCanvas = CreateFrame("Frame", nil, labelScroll)
+    labelCanvas:SetSize(LABEL_W - 4, HEIGHT - 8)
+    labelScroll:SetScrollChild(labelCanvas)
+
+    -- Wheel: up/down while the lanes do not fit, else (or with Shift) sideways.
+    local function OnWheel(_, delta)
+        local maxY = math.max(0, canvas:GetHeight() - scrollf:GetHeight())
+        if maxY > 0 and not IsShiftKeyDown() then
+            local y = math.min(maxY, math.max(0, scrollf:GetVerticalScroll() - delta * 40))
+            scrollf:SetVerticalScroll(y)
+            labelScroll:SetVerticalScroll(y)
+        else
+            local maxX = math.max(0, canvas:GetWidth() - scrollf:GetWidth())
+            scrollf:SetHorizontalScroll(math.min(maxX, math.max(0, scrollf:GetHorizontalScroll() - delta * 80)))
+        end
+    end
     scrollf:EnableMouseWheel(true)
-    scrollf:SetScript("OnMouseWheel", function(self, delta)
-        local max = math.max(0, canvas:GetWidth() - self:GetWidth())
-        local x = math.min(max, math.max(0, self:GetHorizontalScroll() - delta * 80))
-        self:SetHorizontalScroll(x)
-    end)
+    scrollf:SetScript("OnMouseWheel", OnWheel)
+    labelScroll:EnableMouseWheel(true)
+    labelScroll:SetScript("OnMouseWheel", OnWheel)
 
     -- ----- small text prompt -----
     local prompt = CreateFrame("Frame", nil, panel, "BackdropTemplate")
@@ -2030,7 +2051,7 @@ do
     local function GetLabel(i)
         local b = labels[i]
         if not b then
-            b = CreateFrame("Button", nil, frame)
+            b = CreateFrame("Button", nil, labelCanvas)
             b:SetWidth(LABEL_W - 8)
             b.icon = b:CreateTexture(nil, "ARTWORK")
             b.icon:SetPoint("LEFT", 2, 0)
@@ -2090,14 +2111,7 @@ do
             m:SetFrameLevel(canvas:GetFrameLevel() + 5)
             m.tick = m:CreateTexture(nil, "ARTWORK")
             m.tick:SetPoint("CENTER")
-            m.icon = m:CreateTexture(nil, "ARTWORK")
-            m.icon:SetPoint("CENTER")
-            m.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-            m.warn = m:CreateTexture(nil, "OVERLAY")
-            m.warn:SetAllPoints(m.icon)
-            m.warn:SetColorTexture(1, 0, 0, 0.45)
-            m.count = m:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-            m.count:SetPoint("BOTTOMRIGHT", m.icon, "BOTTOMRIGHT", 3, -3)
+            m.icons = {}
             local hl = m:CreateTexture(nil, "HIGHLIGHT")
             hl:SetAllPoints()
             hl:SetColorTexture(1, 1, 1, 0.25)
@@ -2124,28 +2138,43 @@ do
         return m
     end
 
+    -- One icon per planned ability, top to bottom, then a note icon for the text.
+    local function EntryCount(list, text)
+        return (list and #list or 0) + ((text and text ~= "") and 1 or 0)
+    end
+
     local function PlaceMarker(i, y, h, target, list, text)
         local m = GetMarker(i)
         m.target, m.list, m.text = target, list, text
-        m:SetSize(18, h)
+        m:SetSize(ICON + 2, h)
         m:ClearAllPoints()
-        m:SetPoint("TOPLEFT", canvas, "TOPLEFT", PAD + target.time * PPS - 9, -y)
-        local has = (list and #list > 0) or (text and text ~= "")
-        local size = math.min(18, h - 2)
-        m.icon:SetSize(size, size)
-        m.icon:SetShown(has)
-        m.tick:SetShown(not has)
+        m:SetPoint("TOPLEFT", canvas, "TOPLEFT", PAD + target.time * PPS - (ICON + 2) / 2, -y)
+        local count = EntryCount(list, text)
+        m.tick:SetShown(count == 0)
         m.tick:SetSize(3, math.max(6, h - 10))
         m.tick:SetColorTexture(0.75, 0.75, 0.75, 0.8)
-        local clash = false
-        if has then
-            m.icon:SetTexture(list and list[1] and SpellIcon(list[1]) or NOTE_ICON)
-            for _, id in ipairs(list or {}) do
-                if Clash(id, target.time) then clash = true end
+        for k = 1, math.max(count, #m.icons) do
+            local ic = m.icons[k]
+            if k <= count then
+                if not ic then
+                    ic = m:CreateTexture(nil, "ARTWORK")
+                    ic:SetSize(ICON, ICON)
+                    ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                    ic:SetPoint("TOP", 0, -1 - (k - 1) * (ICON + 1))
+                    ic.warn = m:CreateTexture(nil, "OVERLAY")
+                    ic.warn:SetAllPoints(ic)
+                    ic.warn:SetColorTexture(1, 0, 0, 0.45)
+                    m.icons[k] = ic
+                end
+                local id = list and list[k]
+                ic:SetTexture(id and SpellIcon(id) or NOTE_ICON)
+                ic.warn:SetShown(id ~= nil and Clash(id, target.time) ~= nil)
+                ic:Show()
+            elseif ic then
+                ic:Hide()
+                ic.warn:Hide()
             end
         end
-        m.warn:SetShown(clash)
-        m.count:SetText(list and #list > 1 and #list or "")
         m:Show()
     end
 
@@ -2194,9 +2223,34 @@ do
             AddUses(note.abilities, note.t)
         end
         local length = math.max(240, maxT + 30)
+        -- A window wider than the fight stretches the time axis over it.
+        PPS = math.max(MIN_PPS, (scrollf:GetWidth() - PAD * 2) / length)
         canvas:SetWidth(PAD * 2 + length * PPS)
 
-        local laneH = math.max(14, math.min(26, math.floor((HEIGHT - 8 - AXIS_H) / (#lanes + 1))))
+        -- A lane is as tall as its fullest cast.
+        local heights, tops, total = {}, {}, AXIS_H
+        for i = 0, #lanes do
+            local most = 1
+            if i == 0 then
+                for _, note in ipairs(notes) do most = math.max(most, EntryCount(note.abilities, note.text)) end
+            else
+                local seq = lanes[i].seq
+                for _, c in ipairs(lanes[i].casts) do
+                    most = math.max(most, seq and EntryCount(seq.abilities and seq.abilities[c.n], seq.texts and seq.texts[c.n]) or 0)
+                end
+            end
+            heights[i] = most * (ICON + 1) + 5
+            tops[i] = total
+            total = total + heights[i]
+        end
+        total = math.max(total, HEIGHT - 8)
+        canvas:SetHeight(total)
+        labelCanvas:SetHeight(total)
+        local maxY = math.max(0, total - (HEIGHT - 8))
+        if scrollf:GetVerticalScroll() > maxY then
+            scrollf:SetVerticalScroll(maxY)
+            labelScroll:SetVerticalScroll(maxY)
+        end
 
         -- Axis: a label and a grid line every 30 s.
         local k = 0
@@ -2215,20 +2269,20 @@ do
             tk.text:Show()
             tk.line:ClearAllPoints()
             tk.line:SetPoint("TOPLEFT", PAD + t * PPS, 0)
-            tk.line:SetSize(1, HEIGHT - 8)
+            tk.line:SetSize(1, total)
             tk.line:Show()
         end
 
         local nMarker = 0
         for i = 0, #lanes do
             local lane = lanes[i] -- nil for the "By time" lane (i == 0)
-            local y = AXIS_H + i * laneH
+            local y, laneH = tops[i], heights[i]
             local label = GetLabel(i + 1)
             label.lane = lane
             label:SetHeight(laneH)
             label:ClearAllPoints()
-            label:SetPoint("TOPLEFT", 6, -(y + 4))
-            local iconSize = math.min(16, laneH - 2)
+            label:SetPoint("TOPLEFT", 2, -y)
+            local iconSize = 16
             label.icon:SetSize(iconSize, iconSize)
             label.text:SetPoint("LEFT", iconSize + 6, 0)
             if lane then
@@ -2302,6 +2356,31 @@ do
             RefreshTimeline()
         end
     end
+
+    -- Width-only resize: a wider window shows more of the timeline.
+    panel:SetResizable(true)
+    if panel.SetResizeBounds then panel:SetResizeBounds(1000, 620, 3000, 620) end
+    local grip = CreateFrame("Button", nil, panel)
+    grip:SetSize(18, 18)
+    grip:SetPoint("BOTTOMRIGHT", -8, 8)
+    grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    grip:SetScript("OnMouseDown", function() panel:StartSizing("RIGHT") end)
+    grip:SetScript("OnMouseUp", function()
+        panel:StopMovingOrSizing()
+        if DB then DB.panelWidth = math.floor(panel:GetWidth() + 0.5) end
+        RefreshTimeline()
+    end)
+    grip:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Drag to make the window wider")
+        GameTooltip:Show()
+    end)
+    grip:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    frame:SetScript("OnSizeChanged", function()
+        if DB and DB.view ~= "rows" then Draw() end
+    end)
 
     viewBtn:SetScript("OnClick", function()
         Save()
@@ -2482,6 +2561,7 @@ end)
 resetBtn:SetScript("OnClick", Reset)
 
 local function OpenConfig()
+    if DB and DB.panelWidth then panel:SetWidth(math.max(1000, DB.panelWidth)) end
     Refresh()
     panel:Show()
 end

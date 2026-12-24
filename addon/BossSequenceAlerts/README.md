@@ -97,6 +97,9 @@ Counting:
 
 ## Changelog
 
+- **2.9.1** – the window can be dragged wider (grip in the bottom right corner; the time axis
+  stretches over the extra width), planned abilities of a cast are stacked under each other instead
+  of one icon with a count; lanes grow with them, mouse wheel scrolls up/down (Shift: sideways).
 - **2.9.0** – timeline view (default; "Row editor" button switches back): click a boss in the list
   to see all its abilities on one time axis, click a cast to assign abilities / text / another time
   (a sequence is created when needed). Top lane "By time": click anywhere to put abilities or text at
