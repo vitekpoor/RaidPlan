@@ -487,8 +487,13 @@ display:SetScript("OnDragStop", function(self)
     end
 end)
 
+local noteTimers = {} -- running timers of the "By time" notes of the current pull
+local NOTE_LEAD = 5
+
 local function Reset()
     -- Cancel pending alerts so a queued text can't pop up after a wipe/kill.
+    for _, timer in ipairs(noteTimers) do timer:Cancel() end
+    wipe(noteTimers)
     for _, list in pairs(pending) do
         for _, entry in pairs(list) do
             if entry.timer then entry.timer:Cancel() end
@@ -499,6 +504,21 @@ local function Reset()
     wipe(shownCount)
     wipe(lastMatch)
     Hide()
+end
+
+-- Timeline notes: abilities / text at a fixed time after the pull,
+-- independent of any boss timer. Shown NOTE_LEAD seconds ahead.
+local function ScheduleNotes(encounterID)
+    local list = DB and DB.notes and encounterID and DB.notes[encounterID]
+    if not list then return end
+    for _, note in ipairs(list) do
+        local at = tonumber(note.t) or 0
+        local lead = math.min(NOTE_LEAD, at)
+        noteTimers[#noteTimers + 1] = C_Timer.NewTimer(math.max(0.01, at - lead), function()
+            local msg = BuildCastText({ abilities = { note.abilities }, texts = { note.text } }, 1)
+            if msg then Show(msg, 2.5, GetTime() + lead) end
+        end)
+    end
 end
 
 local function Number(x)
@@ -945,7 +965,7 @@ local OTHER_ICON = "Interface\\Icons\\INV_Misc_Book_09"
 local listButtons = {}
 local expanded = {}          -- dungeon name (or OTHER) -> true while unfolded
 local expandSelected = true  -- unfold the group of the selected sequence on the next refresh
-local UpdateList, OpenBossMenu, CreateBlank -- assigned further down
+local UpdateList, OpenBossMenu, CreateBlank, RefreshTimeline, ShowBossTimeline -- assigned further down
 
 local function GroupOf(seq)
     local boss = seq and seq.journalID and bossByJournalID[seq.journalID]
@@ -976,10 +996,12 @@ local function OnListRowClick(self)
         expanded[row.key] = not expanded[row.key] or nil
         UpdateList()
     elseif row.kind == "boss" then
-        OpenBossMenu(self, row.boss)
+        Save()
+        ShowBossTimeline(row.boss)
     elseif row.kind == "seq" then
         Save()
         selected = row.index
+        ShowBossTimeline(nil)
         Refresh()
     end
 end
@@ -996,7 +1018,8 @@ local function OnListRowEnter(self)
         GameTooltip:AddLine(expanded[row.key] and "Click to fold" or "Click to show the bosses", 0.7, 0.7, 0.7)
     elseif row.kind == "boss" then
         GameTooltip:AddLine(row.boss.name)
-        GameTooltip:AddLine("Click to add a boss ability", 0.7, 0.7, 0.7)
+        GameTooltip:AddLine("Click: timeline of the boss", 0.7, 0.7, 0.7)
+        GameTooltip:AddLine("+ : add a sequence for a boss ability", 0.7, 0.7, 0.7)
     else
         local seq = DB.sequences[row.index]
         GameTooltip:AddLine(seq.name ~= "" and seq.name or ("Sequence " .. row.index))
@@ -1431,7 +1454,11 @@ end)
 
 local rowsLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 rowsLabel:SetPoint("TOPLEFT", 260, -196)
-rowsLabel:SetText("Cast    Time             Abilities (click an icon to remove)                                    Custom text")
+local ROWS_LABEL = "Cast    Time             Abilities (click an icon to remove)                                    Custom text"
+rowsLabel:SetWidth(600)
+rowsLabel:SetJustifyH("LEFT")
+rowsLabel:SetWordWrap(false)
+rowsLabel:SetText(ROWS_LABEL)
 
 local scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
 scroll:SetPoint("TOPLEFT", 258, -218)
@@ -1680,6 +1707,609 @@ for i=1, 20 do
     rows[i] = { edit = edit, add = add, time = time, icons = {} }
 end
 
+-- ---------- Timeline view: every ability of a boss on one time axis ----------
+-- Lanes: "By time" (free notes fired a fixed time after the pull) and one
+-- lane per boss ability (Timers.lua bars + the sequences of the boss). A
+-- marker is one cast; clicking it assigns abilities / text to that cast.
+
+local viewBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+viewBtn:SetSize(100, 22)
+viewBtn:SetPoint("TOPRIGHT", -30, -192)
+
+do
+    local PPS = 3.2          -- pixels per second
+    local PAD = 12           -- canvas padding left of 0:00
+    local LABEL_W = 150
+    local AXIS_H = 18
+    local HEIGHT = 312
+    local NOTE_ICON = "Interface\\Icons\\INV_Misc_Note_01"
+    local pinned             -- boss chosen in the left list (else: boss of the selected sequence)
+    local uses = {}          -- ability id -> times it is planned at, over all lanes
+    local labels, strips, markers, ticks = {}, {}, {}, {}
+
+    local function Fmt(t)
+        return ("%d:%02d"):format(math.floor(t / 60), math.floor(t % 60))
+    end
+
+    local frame = CreateFrame("Frame", nil, panel, "BackdropTemplate")
+    frame:SetPoint("TOPLEFT", 258, -218)
+    frame:SetSize(714, HEIGHT)
+    frame:SetBackdrop({
+        bgFile = "Interface/ChatFrame/ChatFrameBackground",
+        edgeFile = "Interface/Tooltips/UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 12,
+        insets = {left=3, right=3, top=3, bottom=3}
+    })
+    frame:SetBackdropColor(0, 0, 0, 0.4)
+    frame:Hide()
+
+    local empty = frame:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    empty:SetPoint("CENTER")
+    empty:SetWidth(500)
+
+    local scrollf = CreateFrame("ScrollFrame", nil, frame)
+    scrollf:SetPoint("TOPLEFT", LABEL_W, -4)
+    scrollf:SetPoint("BOTTOMRIGHT", -5, 4)
+    local canvas = CreateFrame("Frame", nil, scrollf)
+    canvas:SetSize(800, HEIGHT - 8)
+    scrollf:SetScrollChild(canvas)
+    scrollf:EnableMouseWheel(true)
+    scrollf:SetScript("OnMouseWheel", function(self, delta)
+        local max = math.max(0, canvas:GetWidth() - self:GetWidth())
+        local x = math.min(max, math.max(0, self:GetHorizontalScroll() - delta * 80))
+        self:SetHorizontalScroll(x)
+    end)
+
+    -- ----- small text prompt -----
+    local prompt = CreateFrame("Frame", nil, panel, "BackdropTemplate")
+    prompt:SetSize(380, 112)
+    prompt:SetPoint("CENTER")
+    prompt:SetFrameStrata("DIALOG")
+    prompt:EnableMouse(true)
+    prompt:SetBackdrop({
+        bgFile = "Interface/ChatFrame/ChatFrameBackground",
+        edgeFile = "Interface/Tooltips/UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 14,
+        insets = {left=3, right=3, top=3, bottom=3}
+    })
+    prompt:SetBackdropColor(0.05, 0.05, 0.08, 0.97)
+    prompt:Hide()
+    prompt.title = prompt:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    prompt.title:SetPoint("TOP", 0, -14)
+    prompt.title:SetWidth(350)
+    prompt.title:SetWordWrap(false)
+    prompt.edit = MakeEdit(prompt, 340, 26)
+    prompt.edit:SetPoint("TOP", 2, -38)
+    local promptOk = CreateFrame("Button", nil, prompt, "UIPanelButtonTemplate")
+    promptOk:SetSize(100, 24)
+    promptOk:SetPoint("BOTTOMRIGHT", prompt, "BOTTOM", -6, 12)
+    promptOk:SetText("OK")
+    local promptCancel = CreateFrame("Button", nil, prompt, "UIPanelButtonTemplate")
+    promptCancel:SetSize(100, 24)
+    promptCancel:SetPoint("BOTTOMLEFT", prompt, "BOTTOM", 6, 12)
+    promptCancel:SetText("Cancel")
+    local function PromptAccept()
+        local cb = prompt.callback
+        prompt.callback = nil
+        prompt:Hide()
+        if cb then cb(strtrim(prompt.edit:GetText() or "")) end
+    end
+    promptOk:SetScript("OnClick", PromptAccept)
+    promptCancel:SetScript("OnClick", function() prompt:Hide() end)
+    prompt.edit:SetScript("OnEnterPressed", PromptAccept)
+    prompt.edit:SetScript("OnEscapePressed", function() prompt:Hide() end)
+    local function Prompt(titleText, initial, callback)
+        prompt.title:SetText(titleText)
+        prompt.edit:SetText(initial or "")
+        prompt.callback = callback
+        prompt:Show()
+        prompt.edit:SetFocus()
+        prompt.edit:HighlightText()
+    end
+
+    -- ----- data -----
+    local function BossOfCurrent()
+        local seq = Current()
+        if not seq then return end
+        local _, boss = GroupOf(seq)
+        if not boss and seq.encounterID then
+            -- Not a boss of the rotation: named after the "Boss - Ability" prefix.
+            local name = seq.name and seq.name:match("^(.-)%s+%-%s+") or seq.name
+            boss = { name = name and name ~= "" and name or "Boss", encounterID = seq.encounterID }
+        end
+        return boss
+    end
+
+    local function BelongsTo(seq, boss)
+        if seq.encounterID and boss.encounterID then return seq.encounterID == boss.encounterID end
+        return seq.journalID ~= nil and seq.journalID == boss.journalID
+    end
+
+    local function BuildLanes(boss)
+        local lanes, byName, nameOfTimes = {}, {}, {}
+        local bars = type(BossSequenceAlertsTimers) == "table" and BossSequenceAlertsTimers[boss.encounterID] or {}
+        local keys = {}
+        for key in pairs(bars) do keys[#keys + 1] = key end
+        table.sort(keys)
+        for _, key in ipairs(keys) do
+            local bar = bars[key]
+            local name = bar.name and bar.name ~= "" and bar.name or SpellName(key)
+            nameOfTimes[bar.times] = name
+            -- Two option keys of one ability (same name) are one lane.
+            if #bar.times > 0 and not byName[name] then
+                local lane = { key = key, name = name, times = bar.times }
+                byName[name] = lane
+                lanes[#lanes + 1] = lane
+            end
+        end
+        for i, seq in ipairs(DB.sequences) do
+            if BelongsTo(seq, boss) then
+                local tt = TimerTable(seq)
+                local lane = tt and byName[nameOfTimes[tt]]
+                if lane and not lane.seq then
+                    lane.seq, lane.index = seq, i
+                else
+                    local name = (seq.name or ""):gsub("^.-%s+%-%s+", "", 1)
+                    if name == "" then name = "Sequence " .. i end
+                    lanes[#lanes + 1] = { name = name, seq = seq, index = i, key = tonumber(seq.spellID) }
+                end
+            end
+        end
+        for _, lane in ipairs(lanes) do
+            lane.casts = {}
+            for n = 1, 20 do
+                local t = lane.seq and CastTime(lane.seq, n) or (lane.times and lane.times[n])
+                if t then lane.casts[#lane.casts + 1] = { n = n, t = t } end
+            end
+            lane.first = lane.casts[1] and lane.casts[1].t or 9999
+        end
+        table.sort(lanes, function(a, b)
+            if a.first ~= b.first then return a.first < b.first end
+            return a.name < b.name
+        end)
+        return lanes
+    end
+
+    -- Earlier planned use of the ability that is still on cooldown at t.
+    local function Clash(id, t)
+        local cd = BaseCooldown(id)
+        local list = uses[id]
+        if not cd or not list then return end
+        for _, other in ipairs(list) do
+            if other < t - 0.01 and t - other < cd then return other end
+        end
+    end
+
+    -- The row editor shows the selected sequence: keep it in step.
+    local function Changed(seq)
+        if seq and seq == Current() then
+            for i = 1, 20 do
+                rows[i].edit:SetText((seq.texts and seq.texts[i]) or "")
+                RefreshRowIcons(i)
+            end
+        end
+        UpdateList()
+        RefreshTimeline()
+        UpdatePreview()
+    end
+
+    local function CastTarget(boss, lane, n, t)
+        local function seqOf(create)
+            if not lane.seq and create then
+                local seq = {
+                    name = boss.name .. " - " .. lane.name, match = lane.name, spellID = lane.key or 0,
+                    lead = 5, duration = 2.5, enabled = true, texts = {}, abilities = {},
+                    journalID = boss.journalID, encounterID = boss.encounterID,
+                }
+                DB.sequences[#DB.sequences + 1] = seq
+                lane.seq, lane.index = seq, #DB.sequences
+            end
+            return lane.seq
+        end
+        return {
+            title = ("%s #%d  (%s)"):format(lane.name, n, Fmt(t)),
+            time = t,
+            list = function(create)
+                local seq = seqOf(create)
+                if not seq then return end
+                seq.abilities = seq.abilities or {}
+                if create then seq.abilities[n] = seq.abilities[n] or {} end
+                return seq.abilities[n]
+            end,
+            getText = function() return lane.seq and lane.seq.texts and lane.seq.texts[n] end,
+            setText = function(s)
+                local seq = seqOf(true)
+                seq.texts = seq.texts or {}
+                seq.texts[n] = s ~= "" and s or nil
+            end,
+            setTime = function(v)
+                local seq = seqOf(true)
+                seq.myTimes = seq.myTimes or {}
+                seq.myTimes[n] = v
+                if not next(seq.myTimes) then seq.myTimes = nil end
+            end,
+            changed = function()
+                local seq = lane.seq
+                local l = seq and seq.abilities and seq.abilities[n]
+                if l and #l == 0 then seq.abilities[n] = nil end
+                Changed(seq)
+            end,
+        }
+    end
+
+    local function NoteTarget(boss, note, t)
+        local eid = boss.encounterID
+        local function get(create)
+            if not note and create then
+                DB.notes = DB.notes or {}
+                DB.notes[eid] = DB.notes[eid] or {}
+                note = { t = math.floor(t + 0.5), abilities = {} }
+                table.insert(DB.notes[eid], note)
+            end
+            return note
+        end
+        local function drop()
+            local list = DB.notes and DB.notes[eid]
+            for i = #(list or {}), 1, -1 do
+                if list[i] == note then table.remove(list, i) end
+            end
+            note = nil
+        end
+        return {
+            title = ("At %s after the pull"):format(Fmt(note and note.t or t)),
+            time = note and note.t or t,
+            list = function(create)
+                local nt = get(create)
+                return nt and nt.abilities
+            end,
+            getText = function() return note and note.text end,
+            setText = function(s) get(true).text = s ~= "" and s or nil end,
+            setTime = function(v) if v then get(true).t = v end end,
+            delete = note and drop or nil,
+            changed = function()
+                -- A note with nothing left on it goes away.
+                if note and #note.abilities == 0 and (not note.text or note.text == "") then drop() end
+                Changed(nil)
+            end,
+        }
+    end
+
+    local function OpenAssignMenu(owner, target)
+        if not (MenuUtil and MenuUtil.CreateContextMenu) then
+            Print("This WoW client is missing the modern menu API.")
+            return
+        end
+        MenuUtil.CreateContextMenu(owner, function(_, root)
+            root:CreateTitle(target.title)
+            for slot, id in ipairs(target.list(false) or {}) do
+                root:CreateButton(("|cffff6060Remove|r |T%s:16|t %s"):format(SpellIcon(id), SpellName(id)), function()
+                    local l = target.list(false)
+                    if l and l[slot] == id then table.remove(l, slot) end
+                    target.changed()
+                end)
+            end
+            local text = target.getText()
+            root:CreateButton(text and text ~= "" and ("Text: |cffffffff" .. text .. "|r") or "Add text...", function()
+                Prompt("Text for: " .. target.title, target.getText() or "", function(s)
+                    target.setText(s)
+                    target.changed()
+                end)
+            end)
+            root:CreateButton("Change time...", function()
+                Prompt("Time (m:ss or seconds; empty = pre-filled time)", Fmt(target.time), function(s)
+                    target.setTime(ParseTime(s))
+                    target.changed()
+                end)
+            end)
+            if target.delete then
+                root:CreateButton("|cffff6060Delete this note|r", function()
+                    target.delete()
+                    target.changed()
+                end)
+            end
+            root:CreateDivider()
+            root:CreateTitle("Add ability")
+            for _, class in ipairs(ABILITY_MENU) do
+                local sub = root:CreateButton(("|cff%s%s|r"):format(class.color, class.name))
+                for _, ab in ipairs(class.abilities) do
+                    sub:CreateButton(("|T%s:16|t %s"):format(SpellIcon(ab.id), SpellName(ab.id)), function()
+                        local l = target.list(true)
+                        if #l >= MAX_ABILITIES_PER_CAST then
+                            Print("Max " .. MAX_ABILITIES_PER_CAST .. " abilities per cast.")
+                        elseif not tContains(l, ab.id) then
+                            l[#l + 1] = ab.id
+                        end
+                        target.changed()
+                    end)
+                end
+            end
+        end)
+    end
+
+    -- ----- widgets -----
+    local function GetLabel(i)
+        local b = labels[i]
+        if not b then
+            b = CreateFrame("Button", nil, frame)
+            b:SetWidth(LABEL_W - 8)
+            b.icon = b:CreateTexture(nil, "ARTWORK")
+            b.icon:SetPoint("LEFT", 2, 0)
+            b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            b.text:SetPoint("RIGHT", -2, 0)
+            b.text:SetJustifyH("LEFT")
+            b.text:SetWordWrap(false)
+            local hl = b:CreateTexture(nil, "HIGHLIGHT")
+            hl:SetAllPoints()
+            hl:SetColorTexture(1, 1, 1, 0.08)
+            b:SetScript("OnClick", function(self)
+                local lane = self.lane
+                if lane and lane.index then
+                    Save()
+                    selected = lane.index
+                    Refresh()
+                end
+            end)
+            b:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                local lane = self.lane
+                if not lane then
+                    GameTooltip:AddLine("By time")
+                    GameTooltip:AddLine("Click anywhere in this lane to put abilities or a text at that time after the pull. Shown 5 s ahead, independent of boss timers.", 1, 1, 1, true)
+                else
+                    GameTooltip:AddLine(lane.name)
+                    if lane.seq then
+                        GameTooltip:AddLine("Click to select it: name, warn time and the other settings are above.", 1, 1, 1, true)
+                    else
+                        GameTooltip:AddLine("Nothing assigned yet. Click one of its casts on the timeline.", 1, 1, 1, true)
+                    end
+                end
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            labels[i] = b
+        end
+        return b
+    end
+
+    local function GetStrip(i)
+        local s = strips[i]
+        if not s then
+            s = CreateFrame("Button", nil, canvas)
+            s.bg = s:CreateTexture(nil, "BACKGROUND")
+            s.bg:SetAllPoints()
+            strips[i] = s
+        end
+        return s
+    end
+
+    local function GetMarker(i)
+        local m = markers[i]
+        if not m then
+            m = CreateFrame("Button", nil, canvas)
+            m:SetFrameLevel(canvas:GetFrameLevel() + 5)
+            m.tick = m:CreateTexture(nil, "ARTWORK")
+            m.tick:SetPoint("CENTER")
+            m.icon = m:CreateTexture(nil, "ARTWORK")
+            m.icon:SetPoint("CENTER")
+            m.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            m.warn = m:CreateTexture(nil, "OVERLAY")
+            m.warn:SetAllPoints(m.icon)
+            m.warn:SetColorTexture(1, 0, 0, 0.45)
+            m.count = m:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+            m.count:SetPoint("BOTTOMRIGHT", m.icon, "BOTTOMRIGHT", 3, -3)
+            local hl = m:CreateTexture(nil, "HIGHLIGHT")
+            hl:SetAllPoints()
+            hl:SetColorTexture(1, 1, 1, 0.25)
+            m:SetScript("OnClick", function(self) OpenAssignMenu(self, self.target) end)
+            m:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:AddLine(self.target.title)
+                for _, id in ipairs(self.list or {}) do
+                    GameTooltip:AddLine(("|T%s:16|t %s"):format(SpellIcon(id), SpellName(id)), 1, 1, 1)
+                    local other = Clash(id, self.target.time)
+                    if other then
+                        GameTooltip:AddLine(("    not ready: also planned at %s, base cooldown %ds"):format(Fmt(other), BaseCooldown(id)), 1, 0.2, 0.2)
+                    end
+                end
+                if self.text and self.text ~= "" then
+                    GameTooltip:AddLine('"' .. self.text .. '"', 1, 0.82, 0, true)
+                end
+                GameTooltip:AddLine("Click to assign abilities or text", 0.7, 0.7, 0.7)
+                GameTooltip:Show()
+            end)
+            m:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            markers[i] = m
+        end
+        return m
+    end
+
+    local function PlaceMarker(i, y, h, target, list, text)
+        local m = GetMarker(i)
+        m.target, m.list, m.text = target, list, text
+        m:SetSize(18, h)
+        m:ClearAllPoints()
+        m:SetPoint("TOPLEFT", canvas, "TOPLEFT", PAD + target.time * PPS - 9, -y)
+        local has = (list and #list > 0) or (text and text ~= "")
+        local size = math.min(18, h - 2)
+        m.icon:SetSize(size, size)
+        m.icon:SetShown(has)
+        m.tick:SetShown(not has)
+        m.tick:SetSize(3, math.max(6, h - 10))
+        m.tick:SetColorTexture(0.75, 0.75, 0.75, 0.8)
+        local clash = false
+        if has then
+            m.icon:SetTexture(list and list[1] and SpellIcon(list[1]) or NOTE_ICON)
+            for _, id in ipairs(list or {}) do
+                if Clash(id, target.time) then clash = true end
+            end
+        end
+        m.warn:SetShown(clash)
+        m.count:SetText(list and #list > 1 and #list or "")
+        m:Show()
+    end
+
+    local function CursorTime()
+        local x = GetCursorPosition()
+        local left = canvas:GetLeft()
+        if not x or not left then return 0 end
+        return math.max(0, (x / canvas:GetEffectiveScale() - left - PAD) / PPS)
+    end
+
+    local function AddUses(list, t)
+        for _, id in ipairs(list or {}) do
+            uses[id] = uses[id] or {}
+            table.insert(uses[id], t)
+        end
+    end
+
+    local function Draw()
+        for _, pool in ipairs({ labels, strips, markers }) do
+            for _, w in ipairs(pool) do w:Hide() end
+        end
+        for _, tk in ipairs(ticks) do tk.text:Hide() tk.line:Hide() end
+        wipe(uses)
+
+        local boss = pinned or BossOfCurrent()
+        if not boss or not boss.encounterID then
+            empty:SetText("No boss selected. Pick a boss in the list on the left to see its timeline.")
+            empty:Show()
+            rowsLabel:SetText("Timeline")
+            return
+        end
+        empty:Hide()
+        rowsLabel:SetText(("Timeline: |cffffd100%s|r   |cff888888click a cast to assign - click the top lane for any time - mouse wheel scrolls|r"):format(boss.name))
+
+        local lanes = BuildLanes(boss)
+        local notes = DB.notes and DB.notes[boss.encounterID] or {}
+        local maxT = 0
+        for _, lane in ipairs(lanes) do
+            for _, c in ipairs(lane.casts) do
+                if c.t > maxT then maxT = c.t end
+                AddUses(lane.seq and lane.seq.abilities and lane.seq.abilities[c.n], c.t)
+            end
+        end
+        for _, note in ipairs(notes) do
+            if note.t > maxT then maxT = note.t end
+            AddUses(note.abilities, note.t)
+        end
+        local length = math.max(240, maxT + 30)
+        canvas:SetWidth(PAD * 2 + length * PPS)
+
+        local laneH = math.max(14, math.min(26, math.floor((HEIGHT - 8 - AXIS_H) / (#lanes + 1))))
+
+        -- Axis: a label and a grid line every 30 s.
+        local k = 0
+        for t = 0, length, 30 do
+            k = k + 1
+            local tk = ticks[k]
+            if not tk then
+                tk = { text = canvas:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"),
+                       line = canvas:CreateTexture(nil, "BORDER") }
+                tk.line:SetColorTexture(1, 1, 1, 0.12)
+                ticks[k] = tk
+            end
+            tk.text:ClearAllPoints()
+            tk.text:SetPoint("TOPLEFT", PAD + t * PPS + 3, -3)
+            tk.text:SetText(Fmt(t))
+            tk.text:Show()
+            tk.line:ClearAllPoints()
+            tk.line:SetPoint("TOPLEFT", PAD + t * PPS, 0)
+            tk.line:SetSize(1, HEIGHT - 8)
+            tk.line:Show()
+        end
+
+        local nMarker = 0
+        for i = 0, #lanes do
+            local lane = lanes[i] -- nil for the "By time" lane (i == 0)
+            local y = AXIS_H + i * laneH
+            local label = GetLabel(i + 1)
+            label.lane = lane
+            label:SetHeight(laneH)
+            label:ClearAllPoints()
+            label:SetPoint("TOPLEFT", 6, -(y + 4))
+            local iconSize = math.min(16, laneH - 2)
+            label.icon:SetSize(iconSize, iconSize)
+            label.text:SetPoint("LEFT", iconSize + 6, 0)
+            if lane then
+                local id = lane.key and lane.key > 0 and lane.key
+                label.icon:SetTexture(id and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id) or QUESTION_ICON)
+                if not lane.seq then
+                    label.text:SetText("|cff999999" .. lane.name .. "|r")
+                elseif lane.seq.enabled == false then
+                    label.text:SetText("|cff888888" .. lane.name .. " (off)|r")
+                elseif lane.index == selected then
+                    label.text:SetText("|cffffd100" .. lane.name .. "|r")
+                else
+                    label.text:SetText(lane.name)
+                end
+            else
+                label.icon:SetTexture(NOTE_ICON)
+                label.text:SetText("|cff66ccffBy time|r")
+            end
+            label:Show()
+
+            local strip = GetStrip(i + 1)
+            strip:ClearAllPoints()
+            strip:SetPoint("TOPLEFT", 0, -y)
+            strip:SetSize(canvas:GetWidth(), laneH)
+            if lane then
+                strip.bg:SetColorTexture(1, 1, 1, i % 2 == 0 and 0.05 or 0.02)
+                strip:SetScript("OnClick", nil)
+            else
+                strip.bg:SetColorTexture(0.2, 0.5, 0.8, 0.18)
+                strip:SetScript("OnClick", function(self)
+                    OpenAssignMenu(self, NoteTarget(boss, nil, CursorTime()))
+                end)
+            end
+            strip:Show()
+
+            if lane then
+                for _, c in ipairs(lane.casts) do
+                    nMarker = nMarker + 1
+                    PlaceMarker(nMarker, y + 1, laneH - 2, CastTarget(boss, lane, c.n, c.t),
+                        lane.seq and lane.seq.abilities and lane.seq.abilities[c.n],
+                        lane.seq and lane.seq.texts and lane.seq.texts[c.n])
+                end
+            else
+                for _, note in ipairs(notes) do
+                    nMarker = nMarker + 1
+                    PlaceMarker(nMarker, y + 1, laneH - 2, NoteTarget(boss, note, note.t), note.abilities, note.text)
+                end
+            end
+        end
+    end
+
+    function RefreshTimeline()
+        if not DB then return end
+        local timeline = DB.view ~= "rows"
+        frame:SetShown(timeline)
+        scroll:SetShown(not timeline)
+        viewBtn:SetText(timeline and "Row editor" or "Timeline")
+        if timeline then
+            Draw()
+        else
+            rowsLabel:SetText(ROWS_LABEL)
+        end
+    end
+
+    -- boss = nil: follow the selected sequence again.
+    function ShowBossTimeline(boss)
+        pinned = boss
+        if boss then
+            DB.view = "timeline"
+            scrollf:SetHorizontalScroll(0)
+            RefreshTimeline()
+        end
+    end
+
+    viewBtn:SetScript("OnClick", function()
+        Save()
+        DB.view = DB.view ~= "rows" and "rows" or "timeline"
+        RefreshTimeline()
+    end)
+end
+
 local saveBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
 saveBtn:SetSize(100, 30)
 saveBtn:SetPoint("BOTTOMLEFT", 260, 20)
@@ -1728,6 +2358,7 @@ function Refresh()
     end
 
     RefreshStyleControls()
+    RefreshTimeline()
     UpdatePreview()
 end
 
@@ -2036,6 +2667,7 @@ f:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         encounterStart = GetTime()
         currentEncounterID = (not issecret(arg1) and type(arg1) == "number") and arg1 or nil
         Reset()
+        ScheduleNotes(currentEncounterID)
     elseif event == "ENCOUNTER_END" then
         inEncounter = false
         encounterStart = nil
