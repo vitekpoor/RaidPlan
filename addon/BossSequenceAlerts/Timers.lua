@@ -146,7 +146,7 @@ BossSequenceAlertsTimers = {
         [1243569] = { name = "Overwhelming Onslaught", times = { 13.0, 38.0, 78.0, 103.0, 143.0, 168.1, 208.0, 233.0 } },
     },
     [3285] = { -- Taz'Rah, WCL kFK9AQn2c1gzVCNP (Voidscar Arena +24)
-        [1222098] = { name = "Nether Dash", times = { 6.0, 8.0, 41.1, 42.6, 76.1, 78.1, 111.1, 113.1, 146.1, 148.1, 181.1, 183.1 } },
+        [1222098] = { name = "Nether Dash", times = { 6.0, 41.1, 76.1, 111.1, 146.1, 181.1 } },
         [1296963] = { name = "Umbral Rupture", times = { 16.0, 51.0, 86.1, 121.1, 156.1, 191.1 } },
         [1297017] = { name = "Void Blast", times = { 25.0, 60.0, 95.1, 130.1, 165.1, 200.1 } },
         [1300259] = { name = "Dark Bloom", times = { 31.0, 66.1, 101.1, 136.1, 171.1, 206.1 } },
@@ -175,7 +175,7 @@ BossSequenceAlertsTimers = {
         [1299154] = { name = "Synchronized Venom", times = { 1.0, 92.2, 184.4 } },
         [1299940] = { name = "Vindictive Onslaught", times = { 30.0, 82.2, 121.2, 174.4 } },
         [1300686] = { name = "Assimilation", times = { 78.5, 170.4 } },
-        [1310547] = { name = "Toxic Atrophy", times = { 14.2, 16.6, 105.2, 107.6 } },
+        [1310547] = { name = "Toxic Atrophy", times = { 14.2, 105.2 } },
     },
     [3458] = { -- Zul'jan, WCL kFK9AQn2c1gzVCNP (Altar of Fangs +24)
         [1300876] = { name = "Ritual of the Fang", times = { 4.0, 69.1, 134.1, 199.2 } },

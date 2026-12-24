@@ -54,7 +54,17 @@ def save(timers):
         f.write("\n".join(lines) + "\n")
 
 
-def bars_of(code, report, pull, keys, defensives, gap, alias):
+def merged(times, window):
+    """One time per set: an ability that goes out once per player (Nether Dash) is a single
+    timeline bar, so casts within `window` seconds of the first of a set are dropped."""
+    out = []
+    for t in times:
+        if not out or t - out[-1] > window:
+            out.append(t)
+    return out
+
+
+def bars_of(code, report, pull, keys, defensives, gap, alias, merge):
     abilities = w.analyse(code, report, pull, defensives, 0, 0, list(keys) + list(alias.values()), gap)
     bars = {}
     for key, name in keys.items():
@@ -67,7 +77,7 @@ def bars_of(code, report, pull, keys, defensives, gap, alias):
         cands.sort(key=lambda a: (a["via"] is not None, a["id"] != key, -len(a["casts"])))
         a = cands[0]
         bars[str(key)] = {"name": name or a["name"], "logID": a["id"], "via": a["via"] or "cast",
-                          "times": [round(r["t"], 1) for r in a["casts"][:MAX_CASTS]]}
+                          "times": merged([round(r["t"], 1) for r in a["casts"]], merge)[:MAX_CASTS]}
     return bars
 
 
@@ -78,6 +88,8 @@ def main():
     ap.add_argument("--gap", type=float, default=6, help="debuff-timed abilities: seconds between separate casts (default 6)")
     ap.add_argument("--alias", action="append", default=[], metavar="KEY=LOGID",
                     help="time the bar KEY by the log ability LOGID (e.g. Lightning Spire by the Galvanized debuff: 1291618=266923)")
+    ap.add_argument("--merge", type=float, default=4,
+                    help="casts within this many seconds of the first one are one set = one bar (default 4)")
     ap.add_argument("--list", action="store_true")
     a = ap.parse_args()
     timers = load()
@@ -96,7 +108,7 @@ def main():
             if not keys:
                 print(f"{pull['name']} ({eid}): no BigWigs module found, skipped")
                 continue
-            bars = bars_of(code, report, pull, keys, defensives, a.gap, alias)
+            bars = bars_of(code, report, pull, keys, defensives, a.gap, alias, a.merge)
             timers[str(eid)] = {"name": pull["name"], "source": f"WCL {code} ({pull['where']})", "bars": bars}
             missing = [f"{k} {n}".strip() for k, n in keys.items() if str(k) not in bars]
             print(f"{pull['name']} ({eid}, {pull['where']}): {len(bars)} of {len(keys)} bars"
