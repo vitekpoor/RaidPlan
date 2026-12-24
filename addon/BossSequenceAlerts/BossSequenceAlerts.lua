@@ -69,6 +69,10 @@ local function ImportPresets()
             for n, list in pairs(p.abilities or {}) do
                 seq.abilities[n] = { unpack(list) }
             end
+            seq.times = {}
+            for n, t in pairs(p.times or {}) do
+                seq.times[n] = t
+            end
             DB.presets[p.id] = p.version
             imported = imported + 1
         end
@@ -334,6 +338,7 @@ local lastMatch = {}   -- per-sequence { id, t } of the last counted bar
 -- at once ("Tail (1)" in 20s and "Tail (2)" in 90s are both added on pull).
 local pending = {}
 local inEncounter = false
+local encounterStart -- GetTime() of ENCOUNTER_START
 local currentEncounterID -- id from ENCOUNTER_START while a boss is engaged
 local anchorMode = false
 
@@ -533,6 +538,12 @@ end
 
 local function FireAlert(index, seq, n, castTime)
     if (shownCount[index] or 0) < n then shownCount[index] = n end
+    if encounterStart and castTime then
+        -- Remember when this cast came in our own pull (shown in the editor
+        -- for casts that have no time from a log).
+        seq.seen = seq.seen or {}
+        seq.seen[n] = math.floor((castTime - encounterStart) * 10 + 0.5) / 10
+    end
     local msg = BuildCastText(seq, n)
     if msg and msg ~= "" then
         Show(msg, tonumber(seq.duration) or 2.5, castTime)
@@ -1420,7 +1431,7 @@ end)
 
 local rowsLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 rowsLabel:SetPoint("TOPLEFT", 260, -196)
-rowsLabel:SetText("Cast #   Abilities (click an icon to remove)                                              Custom text")
+rowsLabel:SetText("Cast   Time            Abilities (click an icon to remove)                                    Custom text")
 
 local scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
 scroll:SetPoint("TOPLEFT", 258, -218)
@@ -1432,10 +1443,53 @@ scroll:SetScrollChild(content)
 
 local MAX_ABILITIES_PER_CAST = 8
 
+-- When cast n happens, in seconds after the pull: from the log the preset
+-- was built from, else as seen in our own last pull. Second return: source.
+local function CastTime(seq, n)
+    if not seq then return end
+    local t = seq.times and seq.times[n]
+    if t then return t, "log" end
+    t = seq.seen and seq.seen[n]
+    if t then return t, "seen" end
+end
+
+local baseCooldowns = {}
+local function BaseCooldown(id)
+    if id < 0 then return end
+    if baseCooldowns[id] == nil then
+        local ok, ms = pcall(GetSpellBaseCooldown, id)
+        baseCooldowns[id] = (ok and type(ms) == "number" and not issecret(ms) and ms > 0) and ms / 1000 or false
+    end
+    return baseCooldowns[id] or nil
+end
+
+-- Is the ability planned on cast n still on cooldown from an earlier cast?
+-- Returns the earlier cast number, the seconds between both and the cooldown.
+local function CooldownClash(seq, n, id)
+    local t = CastTime(seq, n)
+    local cd = BaseCooldown(id)
+    if not t or not cd then return end
+    for j = n - 1, 1, -1 do
+        local list = seq.abilities and seq.abilities[j]
+        local tj = CastTime(seq, j)
+        if list and tj and tContains(list, id) then
+            if t - tj < cd then return j, t - tj, cd end
+            return
+        end
+    end
+end
+
 local function RefreshRowIcons(i)
     local row = rows[i]
     if not row then return end
     local seq = Current()
+    local t, from = CastTime(seq, i)
+    if t then
+        row.time:SetText(("%d:%02d"):format(math.floor(t / 60), math.floor(t % 60)))
+        if from == "log" then row.time:SetTextColor(1, 1, 1) else row.time:SetTextColor(0.6, 0.8, 1) end
+    else
+        row.time:SetText("")
+    end
     local list = seq and seq.abilities and seq.abilities[i]
     local shown = list and #list or 0
 
@@ -1445,15 +1499,25 @@ local function RefreshRowIcons(i)
             if not btn then
                 btn = CreateFrame("Button", nil, content)
                 btn:SetSize(24, 24)
-                btn:SetPoint("TOPLEFT", 92 + (s-1)*28, -(i-1)*30 - 2)
+                btn:SetPoint("TOPLEFT", 126 + (s-1)*28, -(i-1)*30 - 2)
                 btn.icon = btn:CreateTexture(nil, "ARTWORK")
                 btn.icon:SetAllPoints()
+                btn.warn = btn:CreateTexture(nil, "OVERLAY")
+                btn.warn:SetAllPoints()
+                btn.warn:SetColorTexture(1, 0, 0, 0.45)
                 btn:SetScript("OnEnter", function(self)
                     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                     if self.spellID < 0 then
                         GameTooltip:SetItemByID(-self.spellID)
                     else
                         GameTooltip:SetSpellByID(self.spellID)
+                    end
+                    local sq = Current()
+                    local cd = BaseCooldown(self.spellID)
+                    if cd then GameTooltip:AddLine(("Base cooldown: %ds"):format(cd), 1, 1, 1) end
+                    local j, gap = CooldownClash(sq, self.cast, self.spellID)
+                    if j then
+                        GameTooltip:AddLine(("Not ready: used on cast %d only %ds earlier."):format(j, gap), 1, 0.2, 0.2, true)
                     end
                     GameTooltip:AddLine("Click to remove", 1, 0.3, 0.3)
                     GameTooltip:Show()
@@ -1466,7 +1530,7 @@ local function RefreshRowIcons(i)
                         table.remove(l, self.slot)
                         if #l == 0 then sq.abilities[self.cast] = nil end
                     end
-                    RefreshRowIcons(self.cast)
+                    for r = self.cast, 20 do RefreshRowIcons(r) end
                     UpdatePreview()
                 end)
                 row.icons[s] = btn
@@ -1475,6 +1539,7 @@ local function RefreshRowIcons(i)
             btn.slot = s
             btn.spellID = list[s]
             btn.icon:SetTexture(SpellIcon(list[s]))
+            btn.warn:SetShown(CooldownClash(seq, i, list[s]) ~= nil)
             btn:Show()
         elseif btn then
             btn:Hide()
@@ -1504,7 +1569,7 @@ local function OpenAbilityMenu(anchorBtn)
                         return
                     end
                     list[#list + 1] = ab.id
-                    RefreshRowIcons(cast)
+                    for r = cast, 20 do RefreshRowIcons(r) end
                     UpdatePreview()
                 end)
             end
@@ -1514,21 +1579,26 @@ end
 
 for i=1, 20 do
     local num = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    num:SetSize(30, 28)
+    num:SetSize(26, 28)
     num:SetPoint("TOPLEFT", 10, -(i-1)*30)
     num:SetText(i .. ".")
 
     local add = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
-    add:SetSize(45, 24)
-    add:SetPoint("TOPLEFT", 40, -(i-1)*30 - 2)
+    local time = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    time:SetSize(44, 28)
+    time:SetPoint("TOPLEFT", 36, -(i-1)*30)
+    time:SetJustifyH("LEFT")
+
+    add:SetSize(36, 24)
+    add:SetPoint("TOPLEFT", 84, -(i-1)*30 - 2)
     add:SetText("+")
     add.cast = i
     add:SetScript("OnClick", OpenAbilityMenu)
 
-    local edit = MakeEdit(content, 300, 26)
-    edit:SetPoint("TOPLEFT", 330, -(i-1)*30)
+    local edit = MakeEdit(content, 280, 26)
+    edit:SetPoint("TOPLEFT", 362, -(i-1)*30)
 
-    rows[i] = { edit = edit, add = add, icons = {} }
+    rows[i] = { edit = edit, add = add, time = time, icons = {} }
 end
 
 local saveBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
@@ -1884,10 +1954,12 @@ f:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         Reset()
     elseif event == "ENCOUNTER_START" then
         inEncounter = true
+        encounterStart = GetTime()
         currentEncounterID = (not issecret(arg1) and type(arg1) == "number") and arg1 or nil
         Reset()
     elseif event == "ENCOUNTER_END" then
         inEncounter = false
+        encounterStart = nil
         currentEncounterID = nil
         Reset()
     end

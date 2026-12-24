@@ -3,7 +3,7 @@
 -- The addon imports an entry once per `version`; a re-export replaces the imported copy.
 BossSequenceAlertsPresets = {
     {
-        id = "2126:1291618", version = "F1vmzABpngjq4rw2-1798052912",
+        id = "2126:1291618", version = "F1vmzABpngjq4rw2-1798123675",
         name = "Galvazzt - Lightning Spire", match = "Lightning Spire", spellID = 1291618,
         encounterID = 2126, source = "WCL F1vmzABpngjq4rw2 (Temple of Sethraliss +24)",
         abilities = {
@@ -18,32 +18,35 @@ BossSequenceAlertsPresets = {
             [9] = { 108271, 498, 1966 },
             [10] = { 22812, 642, 5277, 118038, 6940 },
         },
+        times = { [1] = 8.7, [2] = 31.8, [3] = 54.9, [4] = 78.0, [5] = 101.0, [6] = 124.1, [7] = 147.2, [8] = 170.2, [9] = 193.3, [10] = 216.4 },
     },
     {
-        id = "2139:265781", version = "kFK9AQn2c1gzVCNP-1798051169",
+        id = "2139:265781", version = "kFK9AQn2c1gzVCNP-1798123652",
         name = "The Golden Serpent - Serpentine Gust", match = "Serpentine Gust", spellID = 265781,
         encounterID = 2139, source = "WCL kFK9AQn2c1gzVCNP (Kings' Rest +24)",
         abilities = {
-            [1] = { 1966, 55233, 108271, 48707, 498, 49039, 31224, 118038 },
-            [2] = { 55233, 1966, 23920 },
-            [3] = { 51052, 198103, 23920 },
-            [4] = { 108271, 498, 1966, 49039, 23920 },
-            [5] = { 48707, 1966, 97462, 31884 },
-            [6] = { 31821, 1966, 23920 },
-            [7] = { 1966, 48707, 498, 23920 },
+            [1] = { 1966, 108271, 6940, 642, 31224 },
+            [2] = { 1966 },
+            [3] = { 1966, 23920, 51052 },
+            [4] = { 108271, 498, 1966, 23920 },
+            [5] = { 1966, 97462, 31884, 118038 },
+            [6] = { 31821, 31224, 23920 },
+            [7] = { 6940, 55233, 498, 1966, 48707, 23920 },
         },
+        times = { [1] = 14.0, [2] = 42.0, [3] = 79.0, [4] = 107.0, [5] = 144.1, [6] = 172.0, [7] = 209.1 },
     },
     {
-        id = "2609:373680", version = "XVQ6wvGLdzWYm84Z-1798052569",
+        id = "2609:373680", version = "XVQ6wvGLdzWYm84Z-1798123668",
         name = "Melidrussa Chillworn - Frost Overload", match = "Frost Overload", spellID = 373680,
         encounterID = 2609, source = "WCL XVQ6wvGLdzWYm84Z (Ruby Life Pools +24)",
         abilities = {
             [1] = { 642, 51052, 1966, 97462, 5277 },
             [2] = { 1966, 48707, 31821, 55233 },
         },
+        times = { [1] = 85.9, [2] = 172.1 },
     },
     {
-        id = "2623:381862", version = "XVQ6wvGLdzWYm84Z-1798052571",
+        id = "2623:381862", version = "XVQ6wvGLdzWYm84Z-1798123671",
         name = "Kyrakka and Erkhart Stormvein - Infernocore", match = "Infernocore", spellID = 381862,
         encounterID = 2623, source = "WCL XVQ6wvGLdzWYm84Z (Ruby Life Pools +24)",
         abilities = {
@@ -59,9 +62,10 @@ BossSequenceAlertsPresets = {
             [10] = { 1966 },
             [11] = { 55233 },
         },
+        times = { [1] = 19.2, [2] = 42.5, [3] = 66.4, [4] = 87.1, [5] = 127.4, [6] = 144.3, [7] = 161.4, [8] = 178.4, [9] = 195.5, [10] = 212.4, [11] = 229.4 },
     },
     {
-        id = "3209:1242860", version = "BV19wgKxrnZ2dFj8-1798052202",
+        id = "3209:1242860", version = "BV19wgKxrnZ2dFj8-1798123664",
         name = "Nalorakk - Echoing Maul", match = "Echoing Maul", spellID = 1242860,
         encounterID = 3209, source = "WCL BV19wgKxrnZ2dFj8 (Den of Nalorakk +24)",
         abilities = {
@@ -74,5 +78,6 @@ BossSequenceAlertsPresets = {
             [7] = { 1966, 31884, 97462, 23920 },
             [8] = { 1966, 6940, 642, 31224, 23920 },
         },
+        times = { [1] = 5.0, [2] = 30.0, [3] = 70.0, [4] = 95.0, [5] = 136.2, [6] = 160.0, [7] = 200.8, [8] = 225.1 },
     },
 }

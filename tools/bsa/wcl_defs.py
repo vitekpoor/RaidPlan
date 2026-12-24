@@ -235,6 +235,8 @@ def write_presets_lua(presets):
         for n in sorted(p["abilities"], key=int):
             lines.append(f"            [{n}] = {{ {', '.join(str(i) for i in p['abilities'][n])} }},")
         lines.append("        },")
+        if p.get("times"):
+            lines.append("        times = { " + ", ".join(f"[{n}] = {p['times'][n]}" for n in sorted(p["times"], key=int)) + " },")
         lines.append("    },")
     lines.append("}")
     with open(PRESETS_LUA, "w", encoding="utf-8", newline="\n") as f:
@@ -257,6 +259,8 @@ def save_presets(presets):
 # ---------------------------------------------------------------- main
 
 def main():
+    # Player names can hold characters the console code page lacks.
+    sys.stdout.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("report", nargs="?", help="Warcraft Logs report code or URL")
     ap.add_argument("--boss", help="boss name part or encounter id")
@@ -351,6 +355,7 @@ def main():
                     "encounterID": pull["encounterID"],
                     "source": f"WCL {code} ({pull['where']})",
                     "abilities": per_cast,
+                    "times": {str(n): round(row["t"], 1) for n, row in enumerate(ab["casts"], 1) if n <= 20},
                 }
                 exported += 0 if pid in done else 1
                 done.add(pid)

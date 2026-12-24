@@ -97,6 +97,9 @@ Counting:
 
 ## Changelog
 
+- **2.7.0** – cast rows show when the cast happens after the pull (white = from the Warcraft Logs
+  preset, blue = seen in your own last pull); an ability planned again before its base cooldown is
+  over gets a red overlay, the tooltip says which earlier cast blocks it.
 - **2.6.0** – presets: `tools/bsa/wcl_defs.py` turns defensive usage from a Warcraft Logs report into
   sequences the addon imports (`Presets.lua`).
 - **2.5.1** – countdown line without the stopwatch icon.
