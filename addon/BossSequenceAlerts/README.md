@@ -97,6 +97,8 @@ Counting:
 
 ## Changelog
 
+- **2.9.2** – the minimap button is a standard LibDBIcon button when that library is loaded (BigWigs
+  ships it), so MBB and other button collectors can take it; the own button is only a fallback.
 - **2.9.1** – the window can be dragged wider (grip in the bottom right corner; the time axis
   stretches over the extra width), planned abilities of a cast are stacked under each other instead
   of one icon with a count; lanes grow with them, mouse wheel scrolls up/down (Shift: sideways).

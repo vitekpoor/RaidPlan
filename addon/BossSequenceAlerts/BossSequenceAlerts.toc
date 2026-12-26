@@ -2,7 +2,7 @@
 ## Title: Boss Sequence Alerts
 ## Notes: Per-cast custom text alerts for boss abilities, driven by BigWigs / LittleWigs timer bars.
 ## Author: Eternal Shadows
-## Version: 2.9.1
+## Version: 2.9.2
 ## IconTexture: Interface\Icons\INV_Misc_PocketWatch_01
 ## SavedVariables: BossSequenceAlertsDB
 ## OptionalDeps: BigWigs

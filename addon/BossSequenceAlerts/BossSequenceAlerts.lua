@@ -2599,6 +2599,15 @@ local function PlaceMinimapButton()
     minimapBtn:SetPoint("CENTER", Minimap, "CENTER", x, y)
 end
 
+local function MinimapClick(button)
+    if button == "RightButton" then
+        SetAnchorMode(not anchorMode)
+        if panel:IsShown() then RefreshStyleControls() end
+    else
+        ToggleConfig()
+    end
+end
+
 local function CreateMinimapButton()
     minimapBtn = CreateFrame("Button", ADDON .. "MinimapButton", Minimap)
     minimapBtn:SetSize(31, 31)
@@ -2621,15 +2630,7 @@ local function CreateMinimapButton()
     border:SetPoint("TOPLEFT")
     border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
 
-    minimapBtn:SetScript("OnClick", function(_, button)
-        if button == "RightButton" then
-            SetAnchorMode(not anchorMode)
-            
-            if panel:IsShown() then RefreshStyleControls() end
-        else
-            ToggleConfig()
-        end
-    end)
+    minimapBtn:SetScript("OnClick", function(_, button) MinimapClick(button) end)
     minimapBtn:SetScript("OnDragStart", function(self)
         self:SetScript("OnUpdate", function()
             local mx, my = Minimap:GetCenter()
@@ -2652,10 +2653,47 @@ local function CreateMinimapButton()
 end
 
 -- Shows/hides the button according to DB.minimapHidden (created on first use).
+-- With LibDBIcon around (BigWigs ships it) the button is a standard LibDBIcon
+-- one, which minimap button collectors (MBB, ...) know how to take over.
+-- The hand-made button is only the fallback.
+local LDB_NAME = "BossSequenceAlerts"
+local ldbIcon -- LibDBIcon once our button is registered there
+
 local function UpdateMinimapButton()
     if not DB or not Minimap then return end
+    if not ldbIcon and not minimapBtn and LibStub then
+        local broker = LibStub("LibDataBroker-1.1", true)
+        local lib = LibStub("LibDBIcon-1.0", true)
+        if broker and lib then
+            local obj = broker:GetDataObjectByName(LDB_NAME) or broker:NewDataObject(LDB_NAME, {
+                type = "launcher",
+                text = "Boss Sequence Alerts",
+                icon = MINIMAP_ICON,
+                OnClick = function(_, button) MinimapClick(button) end,
+                OnTooltipShow = function(tt)
+                    tt:AddLine("Boss Sequence Alerts")
+                    tt:AddLine("Left click: open the editor", 0.7, 0.7, 0.7)
+                    tt:AddLine("Right click: show / hide the alert preview", 0.7, 0.7, 0.7)
+                end,
+            })
+            DB.minimap = DB.minimap or { minimapPos = DB.minimapAngle }
+            DB.minimap.hide = DB.minimapHidden and true or false
+            if obj and not lib:IsRegistered(LDB_NAME) then
+                lib:Register(LDB_NAME, obj, DB.minimap)
+            end
+            ldbIcon = lib
+        end
+    end
+    if ldbIcon then
+        DB.minimap.hide = DB.minimapHidden and true or false
+        if DB.minimapHidden then ldbIcon:Hide(LDB_NAME) else ldbIcon:Show(LDB_NAME) end
+        return
+    end
     if not minimapBtn then CreateMinimapButton() end
-    PlaceMinimapButton() -- the minimap size may have changed (edit mode)
+    -- A button collector may have taken the button off the minimap: leave it there.
+    if minimapBtn:GetParent() == Minimap then
+        PlaceMinimapButton() -- the minimap size may have changed (edit mode)
+    end
     minimapBtn:SetShown(not DB.minimapHidden)
 end
 
