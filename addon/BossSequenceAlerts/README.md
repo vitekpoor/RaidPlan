@@ -97,6 +97,8 @@ Counting:
 
 ## Changelog
 
+- **2.10.0** – alert layout: "Icon + name" / "Icons only" and "Vertical" / "Horizontal" buttons in
+  the text style row (the preview shows the result; a custom text keeps its own line).
 - **2.9.2** – the minimap button is a standard LibDBIcon button when that library is loaded (BigWigs
   ships it), so MBB and other button collectors can take it; the own button is only a fallback.
 - **2.9.1** – the window can be dragged wider (grip in the bottom right corner; the time axis

@@ -251,20 +251,28 @@ end
 -- Builds the alert line for cast n: selected ability icons + names, followed
 -- by the row's custom text (also the fallback for pre-1.5 text-only data).
 local function BuildCastText(seq, n)
+    local d = DB and DB.display
+    local names = not (d and d.hideNames)   -- icons only saves space
+    local horizontal = d and d.horizontal   -- grow sideways instead of downwards
     local parts = {}
     local list = seq.abilities and seq.abilities[n]
     if list then
         for _, id in ipairs(list) do
-            parts[#parts + 1] = ("|T%s:0|t %s"):format(SpellIcon(id), SpellName(id))
+            if names then
+                parts[#parts + 1] = ("|T%s:0|t %s"):format(SpellIcon(id), SpellName(id))
+            else
+                parts[#parts + 1] = ("|T%s:0|t"):format(SpellIcon(id))
+            end
         end
     end
+    local body = table.concat(parts, horizontal and (names and "   " or " ") or "\n")
+    -- The custom text always gets a line of its own.
     local custom = seq.texts and seq.texts[n]
     if custom and custom ~= "" then
-        parts[#parts + 1] = custom
+        body = body ~= "" and (body .. "\n" .. custom) or custom
     end
-    if #parts == 0 then return nil end
-    -- One entry per line, listed top to bottom.
-    return table.concat(parts, "\n")
+    if body == "" then return nil end
+    return body
 end
 
 -- Plain-text lines for chat (texture escapes are not allowed in messages):
@@ -793,7 +801,8 @@ function PreviewText()
         end
     end
     if not body then
-        body = "|T134400:0|t Ability name\nCustom text\n|cff888888(nothing configured for this sequence yet)|r"
+        -- Nothing configured yet: a sample in the chosen layout.
+        body = BuildCastText({ abilities = { { 498, 48792, 31224 } }, texts = { "Custom text" } }, 1)
     end
     local lead = seq and tonumber(seq.lead) or 5
     return ("%.1fs\n%s"):format(lead, body)
@@ -1327,16 +1336,16 @@ sizeEdit:SetPoint("TOPLEFT", 330, -156)
 sizeEdit:SetNumeric(true)
 
 local fontBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-fontBtn:SetSize(150, 26)
+fontBtn:SetSize(120, 26)
 fontBtn:SetPoint("TOPLEFT", 390, -156)
 
 local outlineBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-outlineBtn:SetSize(110, 26)
-outlineBtn:SetPoint("TOPLEFT", 548, -156)
+outlineBtn:SetSize(95, 26)
+outlineBtn:SetPoint("TOPLEFT", 516, -156)
 
 local colorBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-colorBtn:SetSize(90, 26)
-colorBtn:SetPoint("TOPLEFT", 666, -156)
+colorBtn:SetSize(70, 26)
+colorBtn:SetPoint("TOPLEFT", 617, -156)
 colorBtn:SetText("Color")
 
 local swatch = colorBtn:CreateTexture(nil, "OVERLAY")
@@ -1345,8 +1354,18 @@ swatch:SetPoint("LEFT", 8, 0)
 swatch:SetColorTexture(1, 0.82, 0)
 
 local anchorBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-anchorBtn:SetSize(130, 26)
-anchorBtn:SetPoint("TOPLEFT", 764, -156)
+anchorBtn:SetSize(88, 26)
+anchorBtn:SetPoint("TOPLEFT", 884, -156)
+
+-- Alert layout: ability names next to the icons or icons only, and whether
+-- the abilities of a cast are listed downwards or side by side.
+local namesBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+namesBtn:SetSize(92, 26)
+namesBtn:SetPoint("TOPLEFT", 693, -156)
+
+local layoutBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+layoutBtn:SetSize(90, 26)
+layoutBtn:SetPoint("TOPLEFT", 790, -156)
 anchorBtn:SetText("Preview")
 
 local function FontIndex()
@@ -1376,7 +1395,9 @@ local function RefreshStyleControls()
     fontBtn:SetText(FONTS[FontIndex()].name)
     outlineBtn:SetText(OUTLINES[OutlineIndex()].name)
     swatch:SetColorTexture(d.r, d.g, d.b)
-    anchorBtn:SetText(anchorMode and "Hide preview" or "Preview")
+    anchorBtn:SetText(anchorMode and "Hide" or "Preview")
+    namesBtn:SetText(d.hideNames and "Icons only" or "Icon + name")
+    layoutBtn:SetText(d.horizontal and "Horizontal" or "Vertical")
 end
 
 local function SaveFontSize()
@@ -1444,6 +1465,32 @@ colorBtn:SetScript("OnClick", function()
         ColorPickerFrame:Show()
     end
 end)
+
+namesBtn:SetScript("OnClick", function()
+    DB.display.hideNames = not DB.display.hideNames or nil
+    RefreshStyleControls()
+    UpdatePreview()
+end)
+namesBtn:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Alert: ability names")
+    GameTooltip:AddLine("Show the ability name next to each icon, or the icons only to save space. The icon size follows the text size.", 1, 1, 1, true)
+    GameTooltip:Show()
+end)
+namesBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+layoutBtn:SetScript("OnClick", function()
+    DB.display.horizontal = not DB.display.horizontal or nil
+    RefreshStyleControls()
+    UpdatePreview()
+end)
+layoutBtn:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Alert: direction")
+    GameTooltip:AddLine("Vertical: the abilities of a cast are listed under each other. Horizontal: side by side. A custom text always gets its own line. Press Preview to see it.", 1, 1, 1, true)
+    GameTooltip:Show()
+end)
+layoutBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
 anchorBtn:SetScript("OnClick", function()
     SetAnchorMode(not anchorMode)
