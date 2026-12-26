@@ -97,6 +97,7 @@ Counting:
 
 ## Changelog
 
+- **2.10.2** – "Icon" box in the style row: size of the alert icons in pixels (empty = as tall as the text).
 - **2.10.1** – "Test next" walks through what is actually planned (timeline: everything of the shown
   boss in fight order, row editor: the configured casts of the sequence), says in chat what it
   shows, and closes the preview first; before it silently showed nothing on empty casts.

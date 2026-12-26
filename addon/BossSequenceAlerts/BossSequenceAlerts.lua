@@ -254,14 +254,15 @@ local function BuildCastText(seq, n)
     local d = DB and DB.display
     local names = not (d and d.hideNames)   -- icons only saves space
     local horizontal = d and d.horizontal   -- grow sideways instead of downwards
+    local size = d and tonumber(d.iconSize) or 0 -- 0 = as tall as the text
     local parts = {}
     local list = seq.abilities and seq.abilities[n]
     if list then
         for _, id in ipairs(list) do
             if names then
-                parts[#parts + 1] = ("|T%s:0|t %s"):format(SpellIcon(id), SpellName(id))
+                parts[#parts + 1] = ("|T%s:%d|t %s"):format(SpellIcon(id), size, SpellName(id))
             else
-                parts[#parts + 1] = ("|T%s:0|t"):format(SpellIcon(id))
+                parts[#parts + 1] = ("|T%s:%d|t"):format(SpellIcon(id), size)
             end
         end
     end
@@ -381,6 +382,8 @@ local function ApplyDisplaySettings()
     display:SetPoint(d.point, UIParent, d.relPoint, d.x, d.y)
     fs:SetFont(d.font, d.fontSize, d.outline)
     fs:SetTextColor(d.r, d.g, d.b, 1)
+    -- Icons taller than the text need the lines further apart.
+    fs:SetSpacing(6 + math.max(0, (tonumber(d.iconSize) or 0) - d.fontSize))
     UpdatePreview() -- the preview grows with the font
 end
 
@@ -1329,23 +1332,32 @@ local OUTLINES = {
 
 local styleLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 styleLabel:SetPoint("TOPLEFT", 260, -162)
-styleLabel:SetText("Text style")
+styleLabel:SetText("Text")
 
-local sizeEdit = MakeEdit(panel, 50, 28)
-sizeEdit:SetPoint("TOPLEFT", 330, -156)
+local sizeEdit = MakeEdit(panel, 42, 28)
+sizeEdit:SetPoint("TOPLEFT", 296, -156)
 sizeEdit:SetNumeric(true)
 
+-- Size of the ability icons in the alert, in pixels. Empty or 0 = as tall as the text.
+local iconLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+iconLabel:SetPoint("TOPLEFT", 346, -162)
+iconLabel:SetText("Icon")
+
+local iconEdit = MakeEdit(panel, 42, 28)
+iconEdit:SetPoint("TOPLEFT", 382, -156)
+iconEdit:SetNumeric(true)
+
 local fontBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-fontBtn:SetSize(120, 26)
-fontBtn:SetPoint("TOPLEFT", 390, -156)
+fontBtn:SetSize(108, 26)
+fontBtn:SetPoint("TOPLEFT", 432, -156)
 
 local outlineBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-outlineBtn:SetSize(95, 26)
-outlineBtn:SetPoint("TOPLEFT", 516, -156)
+outlineBtn:SetSize(90, 26)
+outlineBtn:SetPoint("TOPLEFT", 544, -156)
 
 local colorBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-colorBtn:SetSize(70, 26)
-colorBtn:SetPoint("TOPLEFT", 617, -156)
+colorBtn:SetSize(64, 26)
+colorBtn:SetPoint("TOPLEFT", 638, -156)
 colorBtn:SetText("Color")
 
 local swatch = colorBtn:CreateTexture(nil, "OVERLAY")
@@ -1354,18 +1366,18 @@ swatch:SetPoint("LEFT", 8, 0)
 swatch:SetColorTexture(1, 0.82, 0)
 
 local anchorBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-anchorBtn:SetSize(88, 26)
-anchorBtn:SetPoint("TOPLEFT", 884, -156)
+anchorBtn:SetSize(86, 26)
+anchorBtn:SetPoint("TOPLEFT", 886, -156)
 
 -- Alert layout: ability names next to the icons or icons only, and whether
 -- the abilities of a cast are listed downwards or side by side.
 local namesBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-namesBtn:SetSize(92, 26)
-namesBtn:SetPoint("TOPLEFT", 693, -156)
+namesBtn:SetSize(88, 26)
+namesBtn:SetPoint("TOPLEFT", 706, -156)
 
 local layoutBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-layoutBtn:SetSize(90, 26)
-layoutBtn:SetPoint("TOPLEFT", 790, -156)
+layoutBtn:SetSize(84, 26)
+layoutBtn:SetPoint("TOPLEFT", 798, -156)
 anchorBtn:SetText("Preview")
 
 local function FontIndex()
@@ -1392,6 +1404,7 @@ local function RefreshStyleControls()
     local d = DB and DB.display
     if not d then return end
     sizeEdit:SetText(tostring(d.fontSize))
+    iconEdit:SetText(d.iconSize and tostring(d.iconSize) or "")
     fontBtn:SetText(FONTS[FontIndex()].name)
     outlineBtn:SetText(OUTLINES[OutlineIndex()].name)
     swatch:SetColorTexture(d.r, d.g, d.b)
@@ -1408,8 +1421,24 @@ local function SaveFontSize()
         d.fontSize = math.max(8, math.min(128, floor(n)))
     end
     sizeEdit:SetText(tostring(d.fontSize))
+    local icon = tonumber(iconEdit:GetText())
+    d.iconSize = icon and icon > 0 and math.max(8, math.min(128, floor(icon))) or nil
+    iconEdit:SetText(d.iconSize and tostring(d.iconSize) or "")
     ApplyDisplaySettings()
 end
+
+iconEdit:SetScript("OnEnterPressed", function(self)
+    SaveFontSize()
+    self:ClearFocus()
+end)
+iconEdit:SetScript("OnEditFocusLost", SaveFontSize)
+iconEdit:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Alert: icon size")
+    GameTooltip:AddLine("Size of the ability icons in pixels (8-128). Leave it empty to make them as tall as the text.", 1, 1, 1, true)
+    GameTooltip:Show()
+end)
+iconEdit:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
 sizeEdit:SetScript("OnEnterPressed", function(self)
     SaveFontSize()
