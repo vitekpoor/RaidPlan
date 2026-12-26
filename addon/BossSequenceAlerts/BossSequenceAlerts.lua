@@ -974,7 +974,7 @@ local OTHER_ICON = "Interface\\Icons\\INV_Misc_Book_09"
 local listButtons = {}
 local expanded = {}          -- dungeon name (or OTHER) -> true while unfolded
 local expandSelected = true  -- unfold the group of the selected sequence on the next refresh
-local UpdateList, OpenBossMenu, CreateBlank, RefreshTimeline, ShowBossTimeline -- assigned further down
+local UpdateList, OpenBossMenu, CreateBlank, RefreshTimeline, ShowBossTimeline, TimelineTestList -- assigned further down
 
 local function GroupOf(seq)
     local boss = seq and seq.journalID and bossByJournalID[seq.journalID]
@@ -2394,6 +2394,27 @@ do
         end
     end
 
+    -- Everything planned for the shown boss, in fight order ("Test next").
+    function TimelineTestList()
+        local boss = pinned or BossOfCurrent()
+        if not boss or not boss.encounterID then return end
+        local list = {}
+        for _, lane in ipairs(BuildLanes(boss)) do
+            for _, c in ipairs(lane.casts) do
+                if lane.seq and BuildCastText(lane.seq, c.n) then
+                    list[#list + 1] = { t = c.t, seq = lane.seq, n = c.n,
+                                        label = ("%s #%d (%s)"):format(lane.name, c.n, Fmt(c.t)) }
+                end
+            end
+        end
+        for _, note in ipairs(DB.notes and DB.notes[boss.encounterID] or {}) do
+            list[#list + 1] = { t = note.t, n = 1, label = "By time " .. Fmt(note.t),
+                                seq = { abilities = { note.abilities }, texts = { note.text }, lead = NOTE_LEAD } }
+        end
+        table.sort(list, function(a, b) return a.t < b.t end)
+        return list
+    end
+
     -- boss = nil: follow the selected sequence again.
     function ShowBossTimeline(boss)
         pinned = boss
@@ -2587,14 +2608,39 @@ delBtn:SetScript("OnClick", function()
     Refresh()
 end)
 
--- Shows the next cast of the selected sequence as if it landed "Warn (s)"
--- from now, so the countdown can be previewed outside an encounter.
+-- Shows the next planned alert as if it landed "Warn (s)" from now, so the
+-- look and the countdown can be checked outside an encounter. Timeline view:
+-- walks through everything planned for the shown boss in fight order. Row
+-- editor: through the configured casts of the selected sequence.
+local testIndex = 0
+
 local function TestNext()
-    local seq = Current()
-    if not seq then return end
-    counts[selected] = (counts[selected] or 0) + 1
-    local castTime = GetTime() + (tonumber(seq.lead) or 5)
-    FireAlert(selected, seq, counts[selected], castTime)
+    if not DB then return end
+    if anchorMode then
+        -- The preview occupies the alert frame; alerts are not shown over it.
+        SetAnchorMode(false)
+        RefreshStyleControls()
+    end
+    local list = DB.view ~= "rows" and TimelineTestList() or nil
+    if not list then
+        list = {}
+        local seq = Current()
+        for n = 1, 20 do
+            if seq and BuildCastText(seq, n) then
+                list[#list + 1] = { seq = seq, n = n,
+                    label = ("%s #%d"):format(seq.name ~= "" and seq.name or "Sequence", n) }
+            end
+        end
+    end
+    if #list == 0 then
+        Print("Nothing to test: no ability or text is planned here yet.")
+        return
+    end
+    testIndex = testIndex % #list + 1
+    local entry = list[testIndex]
+    Print(("Test %d/%d: %s"):format(testIndex, #list, entry.label))
+    Show(BuildCastText(entry.seq, entry.n), tonumber(entry.seq.duration) or 2.5,
+         GetTime() + (tonumber(entry.seq.lead) or 5))
 end
 
 saveBtn:SetScript("OnClick", Save)

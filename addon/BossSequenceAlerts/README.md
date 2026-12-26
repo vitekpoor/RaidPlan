@@ -97,6 +97,9 @@ Counting:
 
 ## Changelog
 
+- **2.10.1** – "Test next" walks through what is actually planned (timeline: everything of the shown
+  boss in fight order, row editor: the configured casts of the sequence), says in chat what it
+  shows, and closes the preview first; before it silently showed nothing on empty casts.
 - **2.10.0** – alert layout: "Icon + name" / "Icons only" and "Vertical" / "Horizontal" buttons in
   the text style row (the preview shows the result; a custom text keeps its own line).
 - **2.9.2** – the minimap button is a standard LibDBIcon button when that library is loaded (BigWigs
